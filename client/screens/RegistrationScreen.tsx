@@ -34,7 +34,6 @@ export default function RegistrationScreen() {
   const [phone, setPhone] = useState("");
   const [division, setDivision] = useState("");
   const [average, setAverage] = useState("");
-  const [handicap, setHandicap] = useState("");
   const [notes, setNotes] = useState("");
 
   const handleSubmit = async () => {
@@ -56,7 +55,6 @@ export default function RegistrationScreen() {
           phone: phone.trim() || undefined,
           division: division.trim() || undefined,
           average: average ? parseInt(average) : undefined,
-          handicap: handicap ? parseInt(handicap) : undefined,
           notes: notes.trim() || undefined,
         },
       });
@@ -133,29 +131,19 @@ export default function RegistrationScreen() {
             />
           </View>
 
-          <View style={styles.row}>
-            <View style={[styles.inputGroup, { flex: 1 }]}>
-              <ThemedText style={styles.label}>Average</ThemedText>
-              <TextInput
-                style={[styles.input, { backgroundColor: theme.backgroundSecondary, color: theme.text, borderColor: theme.border }]}
-                placeholder="200"
-                placeholderTextColor={theme.textSecondary}
-                value={average}
-                onChangeText={setAverage}
-                keyboardType="number-pad"
-              />
-            </View>
-            <View style={[styles.inputGroup, { flex: 1 }]}>
-              <ThemedText style={styles.label}>Handicap</ThemedText>
-              <TextInput
-                style={[styles.input, { backgroundColor: theme.backgroundSecondary, color: theme.text, borderColor: theme.border }]}
-                placeholder="20"
-                placeholderTextColor={theme.textSecondary}
-                value={handicap}
-                onChangeText={setHandicap}
-                keyboardType="number-pad"
-              />
-            </View>
+          <View style={styles.inputGroup}>
+            <ThemedText style={styles.label}>Bowling Average</ThemedText>
+            <TextInput
+              style={[styles.input, { backgroundColor: theme.backgroundSecondary, color: theme.text, borderColor: theme.border }]}
+              placeholder="Enter your current average (e.g., 180)"
+              placeholderTextColor={theme.textSecondary}
+              value={average}
+              onChangeText={setAverage}
+              keyboardType="number-pad"
+            />
+            <ThemedText style={[styles.helpText, { color: theme.textSecondary }]}>
+              Your handicap will be calculated by the tournament organizer
+            </ThemedText>
           </View>
 
           <View style={styles.inputGroup}>
@@ -232,5 +220,9 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
     gap: Spacing.md,
+  },
+  helpText: {
+    ...Typography.caption,
+    marginTop: Spacing.xs,
   },
 });

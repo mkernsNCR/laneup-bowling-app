@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { View, StyleSheet, Pressable, Switch, TextInput, Modal, ScrollView } from "react-native";
+import { View, StyleSheet, Pressable, Switch, TextInput, Modal, ScrollView, Keyboard, TouchableWithoutFeedback } from "react-native";
 import { ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { useTheme } from "@/hooks/useTheme";
@@ -337,69 +337,74 @@ export function HandicapPolicyEditor({ tournamentId, tournamentFormat }: Handica
       </Modal>
 
       <Modal visible={simulatorVisible} transparent animationType="slide" onRequestClose={() => setSimulatorVisible(false)}>
-        <Pressable style={styles.modalOverlay} onPress={() => setSimulatorVisible(false)}>
-          <Pressable 
-            style={[styles.simulatorModal, { backgroundColor: theme.backgroundSecondary, paddingBottom: insets.bottom + Spacing.lg }]} 
-            onPress={(e) => e.stopPropagation()}
-          >
-            <View style={styles.modalHandle} />
-            <ThemedText style={styles.modalTitle}>Handicap Calculator</ThemedText>
-            <ThemedText style={[styles.simulatorSubtitle, { color: theme.textSecondary }]}>
-              Test how handicaps will be calculated
-            </ThemedText>
-
-            <View style={styles.simulatorInput}>
-              <ThemedText style={styles.label}>Enter Average</ThemedText>
-              <TextInput
-                style={[styles.input, { backgroundColor: theme.backgroundTertiary, color: theme.text, borderColor: theme.border }]}
-                value={testAverage}
-                onChangeText={setTestAverage}
-                keyboardType="number-pad"
-                placeholder="180"
-                placeholderTextColor={theme.textSecondary}
-              />
-              <Pressable 
-                style={[styles.calculateButton, { backgroundColor: theme.primary }]} 
-                onPress={handleSimulate}
-                disabled={simulateMutation.isPending}
+        <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+          <View style={styles.modalOverlay}>
+            <TouchableWithoutFeedback>
+              <View 
+                style={[styles.simulatorModal, { backgroundColor: theme.backgroundSecondary, paddingBottom: insets.bottom + Spacing.lg }]} 
               >
-                <ThemedText style={styles.calculateButtonText}>
-                  {simulateMutation.isPending ? "Calculating..." : "Calculate"}
+                <View style={styles.modalHandle} />
+                <ThemedText style={styles.modalTitle}>Handicap Calculator</ThemedText>
+                <ThemedText style={[styles.simulatorSubtitle, { color: theme.textSecondary }]}>
+                  Test how handicaps will be calculated
                 </ThemedText>
-              </Pressable>
-            </View>
 
-            {simulationResult ? (
-              <View style={[styles.resultCard, { backgroundColor: theme.backgroundTertiary, borderColor: theme.border }]}>
-                <View style={styles.resultRow}>
-                  <ThemedText style={[styles.resultLabel, { color: theme.textSecondary }]}>Entering Average</ThemedText>
-                  <ThemedText style={styles.resultValue}>{simulationResult.enteringAverage ?? "N/A"}</ThemedText>
+                <View style={styles.simulatorInput}>
+                  <ThemedText style={styles.label}>Enter Average</ThemedText>
+                  <TextInput
+                    style={[styles.input, { backgroundColor: theme.backgroundTertiary, color: theme.text, borderColor: theme.border }]}
+                    value={testAverage}
+                    onChangeText={setTestAverage}
+                    keyboardType="number-pad"
+                    placeholder="180"
+                    placeholderTextColor={theme.textSecondary}
+                    returnKeyType="done"
+                    onSubmitEditing={Keyboard.dismiss}
+                  />
+                  <Pressable 
+                    style={[styles.calculateButton, { backgroundColor: theme.primary }]} 
+                    onPress={() => { Keyboard.dismiss(); handleSimulate(); }}
+                    disabled={simulateMutation.isPending}
+                  >
+                    <ThemedText style={styles.calculateButtonText}>
+                      {simulateMutation.isPending ? "Calculating..." : "Calculate"}
+                    </ThemedText>
+                  </Pressable>
                 </View>
-                <View style={styles.resultRow}>
-                  <ThemedText style={[styles.resultLabel, { color: theme.textSecondary }]}>Computed Handicap</ThemedText>
-                  <ThemedText style={[styles.resultValueLarge, { color: theme.primary }]}>
-                    {simulationResult.computedHandicap}
-                  </ThemedText>
-                </View>
-                {simulationResult.wasCapped ? (
-                  <View style={[styles.capNote, { backgroundColor: theme.warning + "20" }]}>
-                    <Feather name="alert-circle" size={14} color={theme.warning} />
-                    <ThemedText style={[styles.capNoteText, { color: theme.warning }]}>
-                      Capped: {simulationResult.capApplied}
+
+                {simulationResult ? (
+                  <View style={[styles.resultCard, { backgroundColor: theme.backgroundTertiary, borderColor: theme.border }]}>
+                    <View style={styles.resultRow}>
+                      <ThemedText style={[styles.resultLabel, { color: theme.textSecondary }]}>Entering Average</ThemedText>
+                      <ThemedText style={styles.resultValue}>{simulationResult.enteringAverage ?? "N/A"}</ThemedText>
+                    </View>
+                    <View style={styles.resultRow}>
+                      <ThemedText style={[styles.resultLabel, { color: theme.textSecondary }]}>Computed Handicap</ThemedText>
+                      <ThemedText style={[styles.resultValueLarge, { color: theme.primary }]}>
+                        {simulationResult.computedHandicap}
+                      </ThemedText>
+                    </View>
+                    {simulationResult.wasCapped ? (
+                      <View style={[styles.capNote, { backgroundColor: theme.warning + "20" }]}>
+                        <Feather name="alert-circle" size={14} color={theme.warning} />
+                        <ThemedText style={[styles.capNoteText, { color: theme.warning }]}>
+                          Capped: {simulationResult.capApplied}
+                        </ThemedText>
+                      </View>
+                    ) : null}
+                    <ThemedText style={[styles.computationNotes, { color: theme.textSecondary }]}>
+                      {simulationResult.computationNotes}
                     </ThemedText>
                   </View>
                 ) : null}
-                <ThemedText style={[styles.computationNotes, { color: theme.textSecondary }]}>
-                  {simulationResult.computationNotes}
-                </ThemedText>
-              </View>
-            ) : null}
 
-            <Pressable style={[styles.closeButton, { borderColor: theme.border }]} onPress={() => setSimulatorVisible(false)}>
-              <ThemedText>Close</ThemedText>
-            </Pressable>
-          </Pressable>
-        </Pressable>
+                <Pressable style={[styles.closeButton, { borderColor: theme.border }]} onPress={() => setSimulatorVisible(false)}>
+                  <ThemedText>Close</ThemedText>
+                </Pressable>
+              </View>
+            </TouchableWithoutFeedback>
+          </View>
+        </TouchableWithoutFeedback>
       </Modal>
     </View>
   );
