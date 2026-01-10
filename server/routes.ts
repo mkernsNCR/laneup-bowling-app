@@ -3,8 +3,9 @@ import { createServer, type Server } from "node:http";
 import bcrypt from "bcryptjs";
 import { storage } from "./storage";
 import { authMiddleware, requireAuth, requireOrganizer, requireAdmin, generateToken, type AuthRequest } from "./auth";
-import { insertUserSchema, loginSchema, insertOrganizerApplicationSchema, insertTournamentSchema, insertRegistrationSchema, insertVenueSchema } from "@shared/schema";
+import { insertUserSchema, loginSchema, insertOrganizerApplicationSchema, insertTournamentSchema, insertRegistrationSchema, insertVenueSchema, updateHandicapPolicySchema } from "@shared/schema";
 import { z } from "zod";
+import { selectEnteringAverage, computeHandicap, simulateHandicap, formatPolicySummary } from "./handicapEngine";
 
 export async function registerRoutes(app: Express): Promise<Server> {
   app.use(authMiddleware);
@@ -629,6 +630,238 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Unfavorite error:", error);
       res.status(500).json({ error: "Failed to unfavorite" });
+    }
+  });
+
+  app.get("/api/tournaments/:id/handicap-policy", async (req, res) => {
+    try {
+      const policy = await storage.getHandicapPolicy(req.params.id);
+      if (!policy) {
+        return res.status(404).json({ error: "No handicap policy configured" });
+      }
+      res.json({ policy, summary: formatPolicySummary(policy) });
+    } catch (error) {
+      console.error("Get handicap policy error:", error);
+      res.status(500).json({ error: "Failed to fetch handicap policy" });
+    }
+  });
+
+  app.post("/api/tournaments/:id/handicap-policy", requireOrganizer, async (req: AuthRequest, res) => {
+    try {
+      const tournament = await storage.getTournament(req.params.id);
+      if (!tournament) {
+        return res.status(404).json({ error: "Tournament not found" });
+      }
+
+      const organizerProfile = await storage.getOrganizerProfile(req.user!.id);
+      if (!organizerProfile || (tournament.organizerId !== organizerProfile.id && req.user!.role !== "admin")) {
+        return res.status(403).json({ error: "Not authorized to modify this tournament" });
+      }
+
+      const existing = await storage.getHandicapPolicy(req.params.id);
+      if (existing) {
+        return res.status(400).json({ error: "Handicap policy already exists, use PUT to update" });
+      }
+
+      const data = updateHandicapPolicySchema.parse(req.body);
+      const policy = await storage.createHandicapPolicy({
+        tournamentId: req.params.id,
+        ...data,
+        percent: data.percent?.toString(),
+        updatedBy: req.user!.id,
+      });
+
+      await storage.createAuditLog({
+        userId: req.user!.id,
+        action: "create_handicap_policy",
+        resourceType: "handicap_policy",
+        resourceId: policy.id,
+        details: JSON.stringify(data),
+      });
+
+      res.json({ policy, summary: formatPolicySummary(policy) });
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Invalid input", details: error.errors });
+      }
+      console.error("Create handicap policy error:", error);
+      res.status(500).json({ error: "Failed to create handicap policy" });
+    }
+  });
+
+  app.put("/api/tournaments/:id/handicap-policy", requireOrganizer, async (req: AuthRequest, res) => {
+    try {
+      const tournament = await storage.getTournament(req.params.id);
+      if (!tournament) {
+        return res.status(404).json({ error: "Tournament not found" });
+      }
+
+      const organizerProfile = await storage.getOrganizerProfile(req.user!.id);
+      if (!organizerProfile || (tournament.organizerId !== organizerProfile.id && req.user!.role !== "admin")) {
+        return res.status(403).json({ error: "Not authorized to modify this tournament" });
+      }
+
+      const data = updateHandicapPolicySchema.parse(req.body);
+      const policy = await storage.updateHandicapPolicy(req.params.id, {
+        ...data,
+        percent: data.percent?.toString(),
+      }, req.user!.id);
+
+      if (!policy) {
+        return res.status(404).json({ error: "Handicap policy not found" });
+      }
+
+      await storage.createAuditLog({
+        userId: req.user!.id,
+        action: "update_handicap_policy",
+        resourceType: "handicap_policy",
+        resourceId: policy.id,
+        details: JSON.stringify(data),
+      });
+
+      res.json({ policy, summary: formatPolicySummary(policy) });
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Invalid input", details: error.errors });
+      }
+      console.error("Update handicap policy error:", error);
+      res.status(500).json({ error: "Failed to update handicap policy" });
+    }
+  });
+
+  app.delete("/api/tournaments/:id/handicap-policy", requireOrganizer, async (req: AuthRequest, res) => {
+    try {
+      const tournament = await storage.getTournament(req.params.id);
+      if (!tournament) {
+        return res.status(404).json({ error: "Tournament not found" });
+      }
+
+      const organizerProfile = await storage.getOrganizerProfile(req.user!.id);
+      if (!organizerProfile || (tournament.organizerId !== organizerProfile.id && req.user!.role !== "admin")) {
+        return res.status(403).json({ error: "Not authorized to modify this tournament" });
+      }
+
+      await storage.deleteHandicapPolicy(req.params.id);
+
+      await storage.createAuditLog({
+        userId: req.user!.id,
+        action: "delete_handicap_policy",
+        resourceType: "handicap_policy",
+        resourceId: req.params.id,
+      });
+
+      res.json({ message: "Handicap policy deleted" });
+    } catch (error) {
+      console.error("Delete handicap policy error:", error);
+      res.status(500).json({ error: "Failed to delete handicap policy" });
+    }
+  });
+
+  app.post("/api/tournaments/:id/simulate-handicap", requireOrganizer, async (req: AuthRequest, res) => {
+    try {
+      const tournament = await storage.getTournament(req.params.id);
+      if (!tournament) {
+        return res.status(404).json({ error: "Tournament not found" });
+      }
+
+      const organizerProfile = await storage.getOrganizerProfile(req.user!.id);
+      if (!organizerProfile || (tournament.organizerId !== organizerProfile.id && req.user!.role !== "admin")) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+
+      const policy = await storage.getHandicapPolicy(req.params.id);
+      if (!policy) {
+        return res.status(404).json({ error: "No handicap policy configured" });
+      }
+
+      const { average } = req.body;
+      if (average !== null && (typeof average !== "number" || average < 0 || average > 300)) {
+        return res.status(400).json({ error: "Invalid average - must be between 0 and 300" });
+      }
+
+      const result = simulateHandicap(average, policy);
+      res.json({ simulation: result, policy: { summary: formatPolicySummary(policy) } });
+    } catch (error) {
+      console.error("Simulate handicap error:", error);
+      res.status(500).json({ error: "Failed to simulate handicap" });
+    }
+  });
+
+  app.post("/api/registrations/:id/compute-handicap", requireOrganizer, async (req: AuthRequest, res) => {
+    try {
+      const registration = await storage.getRegistration(req.params.id);
+      if (!registration) {
+        return res.status(404).json({ error: "Registration not found" });
+      }
+
+      const tournament = await storage.getTournament(registration.tournamentId);
+      if (!tournament) {
+        return res.status(404).json({ error: "Tournament not found" });
+      }
+
+      const organizerProfile = await storage.getOrganizerProfile(req.user!.id);
+      if (!organizerProfile || (tournament.organizerId !== organizerProfile.id && req.user!.role !== "admin")) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+
+      const policy = await storage.getHandicapPolicy(registration.tournamentId);
+      if (!policy) {
+        return res.status(400).json({ error: "No handicap policy configured for this tournament" });
+      }
+
+      let averageRecords: any[] = [];
+      if (registration.userId) {
+        averageRecords = await storage.getBowlerAverageRecords(registration.userId);
+      } else if (registration.usbcId) {
+        averageRecords = await storage.getBowlerAverageRecordsByUsbcId(registration.usbcId);
+      }
+
+      const avgInput = selectEnteringAverage(averageRecords, policy, registration.average, registration.usbcId);
+      const result = computeHandicap(avgInput, policy);
+
+      await storage.deleteHandicapSnapshotsByRegistration(registration.id);
+      const snapshot = await storage.createHandicapSnapshot({
+        registrationId: registration.id,
+        policyVersion: policy.version,
+        enteringAverage: result.enteringAverage,
+        averageSource: result.averageSource,
+        averageSourceDetails: result.averageSourceDetails,
+        gamesUsed: result.gamesUsed,
+        computedHandicap: result.computedHandicap,
+        rawHandicap: result.rawHandicap.toString(),
+        wasCapped: result.wasCapped,
+        capApplied: result.capApplied,
+        computationNotes: result.computationNotes,
+        computedBy: req.user!.id,
+      });
+
+      await storage.updateRegistration(registration.id, { handicap: result.computedHandicap });
+
+      await storage.createAuditLog({
+        userId: req.user!.id,
+        action: "compute_handicap",
+        resourceType: "registration",
+        resourceId: registration.id,
+        details: JSON.stringify(result),
+      });
+
+      res.json({ snapshot, result });
+    } catch (error) {
+      console.error("Compute handicap error:", error);
+      res.status(500).json({ error: "Failed to compute handicap" });
+    }
+  });
+
+  app.get("/api/registrations/:id/handicap-snapshot", async (req, res) => {
+    try {
+      const snapshot = await storage.getHandicapSnapshot(req.params.id);
+      if (!snapshot) {
+        return res.status(404).json({ error: "No handicap snapshot found" });
+      }
+      res.json({ snapshot });
+    } catch (error) {
+      console.error("Get handicap snapshot error:", error);
+      res.status(500).json({ error: "Failed to fetch handicap snapshot" });
     }
   });
 

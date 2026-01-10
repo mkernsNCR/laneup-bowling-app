@@ -1,9 +1,11 @@
 import {
   users, organizerProfiles, organizerApplications, venues, tournaments,
   registrations, favorites, follows, notifications, auditLogs,
+  handicapPolicies, bowlerAverageRecords, handicapSnapshots,
   type User, type InsertUser, type OrganizerProfile, type OrganizerApplication,
   type Venue, type Tournament, type Registration, type Favorite, type Follow,
-  type Notification, type AuditLog
+  type Notification, type AuditLog, type HandicapPolicy, type BowlerAverageRecord,
+  type HandicapSnapshot
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, desc, gte, lte, ilike, or, sql, isNull } from "drizzle-orm";
@@ -292,6 +294,72 @@ export class DatabaseStorage implements IStorage {
   async createAuditLog(data: Partial<AuditLog>): Promise<AuditLog> {
     const [log] = await db.insert(auditLogs).values(data as any).returning();
     return log;
+  }
+
+  async getHandicapPolicy(tournamentId: string): Promise<HandicapPolicy | undefined> {
+    const [policy] = await db.select().from(handicapPolicies).where(eq(handicapPolicies.tournamentId, tournamentId));
+    return policy || undefined;
+  }
+
+  async createHandicapPolicy(data: Partial<HandicapPolicy>): Promise<HandicapPolicy> {
+    const [policy] = await db.insert(handicapPolicies).values(data as any).returning();
+    return policy;
+  }
+
+  async updateHandicapPolicy(tournamentId: string, data: Partial<HandicapPolicy>, updatedBy: string): Promise<HandicapPolicy | undefined> {
+    const existing = await this.getHandicapPolicy(tournamentId);
+    if (!existing) return undefined;
+
+    const [policy] = await db.update(handicapPolicies).set({
+      ...data,
+      version: existing.version + 1,
+      updatedAt: new Date(),
+      updatedBy,
+    }).where(eq(handicapPolicies.tournamentId, tournamentId)).returning();
+    return policy || undefined;
+  }
+
+  async deleteHandicapPolicy(tournamentId: string): Promise<void> {
+    await db.delete(handicapPolicies).where(eq(handicapPolicies.tournamentId, tournamentId));
+  }
+
+  async getBowlerAverageRecords(userId: string): Promise<BowlerAverageRecord[]> {
+    return db.select().from(bowlerAverageRecords).where(eq(bowlerAverageRecords.userId, userId)).orderBy(desc(bowlerAverageRecords.effectiveDate));
+  }
+
+  async getBowlerAverageRecordsByUsbcId(usbcId: string): Promise<BowlerAverageRecord[]> {
+    return db.select().from(bowlerAverageRecords).where(eq(bowlerAverageRecords.usbcId, usbcId)).orderBy(desc(bowlerAverageRecords.effectiveDate));
+  }
+
+  async createBowlerAverageRecord(data: Partial<BowlerAverageRecord>): Promise<BowlerAverageRecord> {
+    const [record] = await db.insert(bowlerAverageRecords).values(data as any).returning();
+    return record;
+  }
+
+  async updateBowlerAverageRecord(id: string, data: Partial<BowlerAverageRecord>): Promise<BowlerAverageRecord | undefined> {
+    const [record] = await db.update(bowlerAverageRecords).set(data as any).where(eq(bowlerAverageRecords.id, id)).returning();
+    return record || undefined;
+  }
+
+  async getHandicapSnapshot(registrationId: string): Promise<HandicapSnapshot | undefined> {
+    const [snapshot] = await db.select().from(handicapSnapshots).where(eq(handicapSnapshots.registrationId, registrationId)).orderBy(desc(handicapSnapshots.computedAt)).limit(1);
+    return snapshot || undefined;
+  }
+
+  async getHandicapSnapshotsByTournament(tournamentId: string): Promise<HandicapSnapshot[]> {
+    const regs = await db.select({ id: registrations.id }).from(registrations).where(eq(registrations.tournamentId, tournamentId));
+    if (regs.length === 0) return [];
+    const regIds = regs.map(r => r.id);
+    return db.select().from(handicapSnapshots).where(sql`${handicapSnapshots.registrationId} = ANY(${regIds})`);
+  }
+
+  async createHandicapSnapshot(data: Partial<HandicapSnapshot>): Promise<HandicapSnapshot> {
+    const [snapshot] = await db.insert(handicapSnapshots).values(data as any).returning();
+    return snapshot;
+  }
+
+  async deleteHandicapSnapshotsByRegistration(registrationId: string): Promise<void> {
+    await db.delete(handicapSnapshots).where(eq(handicapSnapshots.registrationId, registrationId));
   }
 }
 

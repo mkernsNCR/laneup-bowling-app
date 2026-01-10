@@ -340,3 +340,102 @@ export function useVerifyRegistration(tournamentId: string) {
     },
   });
 }
+
+export interface HandicapPolicy {
+  id: string;
+  tournamentId: string;
+  enabled: boolean;
+  baseScore: number;
+  percent: string;
+  roundingMode: "floor" | "round" | "ceil";
+  minHandicap: number | null;
+  maxHandicap: number | null;
+  minGamesRequired: number;
+  enteringAverageRule: "usbc_verified" | "highest_league" | "composite" | "current_season" | "prior_season";
+  useFallbackComposite: boolean;
+  scratchIfNoAverage: boolean;
+  allowNegativeHandicap: boolean;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function useHandicapPolicy(tournamentId: string) {
+  return useQuery({
+    queryKey: ["/api/tournaments", tournamentId, "handicap-policy"],
+    queryFn: async () => {
+      const res = await authenticatedFetch(`/api/tournaments/${tournamentId}/handicap-policy`);
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error("Failed to fetch handicap policy");
+      const data = await res.json();
+      return { policy: data.policy as HandicapPolicy, summary: data.summary as string };
+    },
+    enabled: !!tournamentId,
+  });
+}
+
+export function useCreateHandicapPolicy(tournamentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (data: Partial<HandicapPolicy>) => {
+      const res = await apiRequest("POST", `/api/tournaments/${tournamentId}/handicap-policy`, data);
+      if (!res.ok) {
+        const error = await res.json();
+        throw new Error(error.error || "Failed to create handicap policy");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tournaments", tournamentId, "handicap-policy"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/tournaments", tournamentId] });
+    },
+  });
+}
+
+export function useUpdateHandicapPolicy(tournamentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (data: Partial<HandicapPolicy>) => {
+      const res = await apiRequest("PUT", `/api/tournaments/${tournamentId}/handicap-policy`, data);
+      if (!res.ok) {
+        const error = await res.json();
+        throw new Error(error.error || "Failed to update handicap policy");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tournaments", tournamentId, "handicap-policy"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/tournaments", tournamentId] });
+    },
+  });
+}
+
+export function useSimulateHandicap(tournamentId: string) {
+  return useMutation({
+    mutationFn: async (average: number | null) => {
+      const res = await apiRequest("POST", `/api/tournaments/${tournamentId}/simulate-handicap`, { average });
+      if (!res.ok) {
+        const error = await res.json();
+        throw new Error(error.error || "Failed to simulate handicap");
+      }
+      return res.json();
+    },
+  });
+}
+
+export function useComputeHandicap(tournamentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (registrationId: string) => {
+      const res = await apiRequest("POST", `/api/registrations/${registrationId}/compute-handicap`);
+      if (!res.ok) {
+        const error = await res.json();
+        throw new Error(error.error || "Failed to compute handicap");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tournaments", tournamentId, "registrations"] });
+    },
+  });
+}

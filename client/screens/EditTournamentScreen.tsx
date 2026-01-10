@@ -14,6 +14,7 @@ import { Spacing, BorderRadius, Typography } from "@/constants/theme";
 import { useTheme } from "@/hooks/useTheme";
 import { useTournament, useUpdateTournament, useDeleteTournament } from "@/lib/api";
 import type { RootStackParamList } from "@/navigation/RootStackNavigator";
+import { HandicapPolicyEditor } from "@/components/HandicapPolicyEditor";
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type EditRouteProp = RouteProp<RootStackParamList, "EditTournament">;
@@ -238,6 +239,13 @@ export default function EditTournamentScreen() {
               ))}
             </View>
           </View>
+
+          {format !== "scratch" ? (
+            <HandicapPolicyEditor 
+              tournamentId={route.params.id} 
+              tournamentFormat={format}
+            />
+          ) : null}
 
           <View style={styles.inputGroup}>
             <ThemedText style={styles.label}>Divisions</ThemedText>
