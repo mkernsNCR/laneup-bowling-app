@@ -335,15 +335,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const { handicapPolicy, ...tournamentBody } = req.body;
 
       // Pre-process date fields before schema validation
+      // Parse YYYY-MM-DD as local date (noon) to avoid timezone issues
+      const parseLocalDate = (dateStr: string): Date => {
+        if (dateStr.match(/^\d{4}-\d{2}-\d{2}$/)) {
+          const [year, month, day] = dateStr.split("-").map(Number);
+          return new Date(year, month - 1, day, 12, 0, 0);
+        }
+        return new Date(dateStr);
+      };
+
       const body = { ...tournamentBody };
       if (body.startDate && typeof body.startDate === "string") {
-        body.startDate = new Date(body.startDate);
+        body.startDate = parseLocalDate(body.startDate);
       }
       if (body.endDate && typeof body.endDate === "string") {
-        body.endDate = new Date(body.endDate);
+        body.endDate = parseLocalDate(body.endDate);
       }
       if (body.registrationDeadline && typeof body.registrationDeadline === "string") {
-        body.registrationDeadline = new Date(body.registrationDeadline);
+        body.registrationDeadline = parseLocalDate(body.registrationDeadline);
       }
 
       const data = insertTournamentSchema.parse(body);
@@ -408,15 +417,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       // Pre-process date fields before updating
+      // Parse YYYY-MM-DD as local date (noon) to avoid timezone issues
+      const parseLocalDate = (dateStr: string): Date => {
+        if (dateStr.match(/^\d{4}-\d{2}-\d{2}$/)) {
+          const [year, month, day] = dateStr.split("-").map(Number);
+          return new Date(year, month - 1, day, 12, 0, 0);
+        }
+        return new Date(dateStr);
+      };
+
       const updateData = { ...req.body };
       if (updateData.startDate && typeof updateData.startDate === "string") {
-        updateData.startDate = new Date(updateData.startDate);
+        updateData.startDate = parseLocalDate(updateData.startDate);
       }
       if (updateData.endDate && typeof updateData.endDate === "string") {
-        updateData.endDate = new Date(updateData.endDate);
+        updateData.endDate = parseLocalDate(updateData.endDate);
       }
       if (updateData.registrationDeadline && typeof updateData.registrationDeadline === "string") {
-        updateData.registrationDeadline = new Date(updateData.registrationDeadline);
+        updateData.registrationDeadline = parseLocalDate(updateData.registrationDeadline);
       }
       // Remove undefined fields to avoid overwriting with null
       Object.keys(updateData).forEach(key => {
