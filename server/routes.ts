@@ -331,25 +331,29 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/tournaments", requireOrganizer, async (req: AuthRequest, res) => {
     try {
-      const data = insertTournamentSchema.parse(req.body);
+      // Pre-process date fields before schema validation
+      const body = { ...req.body };
+      if (body.startDate && typeof body.startDate === "string") {
+        body.startDate = new Date(body.startDate);
+      }
+      if (body.endDate && typeof body.endDate === "string") {
+        body.endDate = new Date(body.endDate);
+      }
+      if (body.registrationDeadline && typeof body.registrationDeadline === "string") {
+        body.registrationDeadline = new Date(body.registrationDeadline);
+      }
+
+      const data = insertTournamentSchema.parse(body);
       const organizerProfile = await storage.getOrganizerProfile(req.user!.id);
 
       if (!organizerProfile) {
         return res.status(403).json({ error: "Organizer profile not found" });
       }
 
-      const createData: any = { ...data, organizerId: organizerProfile.id };
-      if (createData.startDate && typeof createData.startDate === "string") {
-        createData.startDate = new Date(createData.startDate);
-      }
-      if (createData.endDate && typeof createData.endDate === "string") {
-        createData.endDate = new Date(createData.endDate);
-      }
-      if (createData.registrationDeadline && typeof createData.registrationDeadline === "string") {
-        createData.registrationDeadline = new Date(createData.registrationDeadline);
-      }
-
-      const tournament = await storage.createTournament(createData);
+      const tournament = await storage.createTournament({
+        ...data,
+        organizerId: organizerProfile.id,
+      });
 
       await storage.createAuditLog({
         userId: req.user!.id,
@@ -381,6 +385,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(403).json({ error: "Not authorized to edit this tournament" });
       }
 
+      // Pre-process date fields before updating
       const updateData = { ...req.body };
       if (updateData.startDate && typeof updateData.startDate === "string") {
         updateData.startDate = new Date(updateData.startDate);
@@ -391,6 +396,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (updateData.registrationDeadline && typeof updateData.registrationDeadline === "string") {
         updateData.registrationDeadline = new Date(updateData.registrationDeadline);
       }
+      // Remove undefined fields to avoid overwriting with null
+      Object.keys(updateData).forEach(key => {
+        if (updateData[key] === undefined) {
+          delete updateData[key];
+        }
+      });
 
       const updated = await storage.updateTournament(req.params.id, updateData);
 
