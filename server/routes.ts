@@ -338,10 +338,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(403).json({ error: "Organizer profile not found" });
       }
 
-      const tournament = await storage.createTournament({
-        ...data,
-        organizerId: organizerProfile.id,
-      });
+      const createData: any = { ...data, organizerId: organizerProfile.id };
+      if (createData.startDate && typeof createData.startDate === "string") {
+        createData.startDate = new Date(createData.startDate);
+      }
+      if (createData.endDate && typeof createData.endDate === "string") {
+        createData.endDate = new Date(createData.endDate);
+      }
+      if (createData.registrationDeadline && typeof createData.registrationDeadline === "string") {
+        createData.registrationDeadline = new Date(createData.registrationDeadline);
+      }
+
+      const tournament = await storage.createTournament(createData);
 
       await storage.createAuditLog({
         userId: req.user!.id,
@@ -373,7 +381,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(403).json({ error: "Not authorized to edit this tournament" });
       }
 
-      const updated = await storage.updateTournament(req.params.id, req.body);
+      const updateData = { ...req.body };
+      if (updateData.startDate && typeof updateData.startDate === "string") {
+        updateData.startDate = new Date(updateData.startDate);
+      }
+      if (updateData.endDate && typeof updateData.endDate === "string") {
+        updateData.endDate = new Date(updateData.endDate);
+      }
+      if (updateData.registrationDeadline && typeof updateData.registrationDeadline === "string") {
+        updateData.registrationDeadline = new Date(updateData.registrationDeadline);
+      }
+
+      const updated = await storage.updateTournament(req.params.id, updateData);
 
       await storage.createAuditLog({
         userId: req.user!.id,
