@@ -1,11 +1,684 @@
 import type { Express } from "express";
 import { createServer, type Server } from "node:http";
+import bcrypt from "bcryptjs";
+import { storage } from "./storage";
+import { authMiddleware, requireAuth, requireOrganizer, requireAdmin, generateToken, type AuthRequest } from "./auth";
+import { insertUserSchema, loginSchema, insertOrganizerApplicationSchema, insertTournamentSchema, insertRegistrationSchema, insertVenueSchema } from "@shared/schema";
+import { z } from "zod";
 
 export async function registerRoutes(app: Express): Promise<Server> {
-  // put application routes here
-  // prefix all routes with /api
+  app.use(authMiddleware);
+
+  app.post("/api/auth/register", async (req, res) => {
+    try {
+      const data = insertUserSchema.parse(req.body);
+
+      const existingEmail = await storage.getUserByEmail(data.email);
+      if (existingEmail) {
+        return res.status(400).json({ error: "Email already registered" });
+      }
+
+      const existingUsername = await storage.getUserByUsername(data.username);
+      if (existingUsername) {
+        return res.status(400).json({ error: "Username already taken" });
+      }
+
+      const user = await storage.createUser(data);
+      const token = generateToken(user.id);
+
+      await storage.createAuditLog({
+        userId: user.id,
+        action: "register",
+        resourceType: "user",
+        resourceId: user.id,
+      });
+
+      res.json({
+        user: { id: user.id, email: user.email, username: user.username, displayName: user.displayName, role: user.role, avatarUrl: user.avatarUrl },
+        token,
+      });
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Invalid input", details: error.errors });
+      }
+      console.error("Register error:", error);
+      res.status(500).json({ error: "Registration failed" });
+    }
+  });
+
+  app.post("/api/auth/login", async (req, res) => {
+    try {
+      const data = loginSchema.parse(req.body);
+      const user = await storage.getUserByEmail(data.email);
+
+      if (!user) {
+        return res.status(401).json({ error: "Invalid credentials" });
+      }
+
+      const validPassword = await bcrypt.compare(data.password, user.password);
+      if (!validPassword) {
+        return res.status(401).json({ error: "Invalid credentials" });
+      }
+
+      const token = generateToken(user.id);
+
+      await storage.createAuditLog({
+        userId: user.id,
+        action: "login",
+        resourceType: "user",
+        resourceId: user.id,
+      });
+
+      res.json({
+        user: { id: user.id, email: user.email, username: user.username, displayName: user.displayName, role: user.role, avatarUrl: user.avatarUrl },
+        token,
+      });
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Invalid input", details: error.errors });
+      }
+      console.error("Login error:", error);
+      res.status(500).json({ error: "Login failed" });
+    }
+  });
+
+  app.get("/api/auth/me", requireAuth, async (req: AuthRequest, res) => {
+    const user = req.user!;
+    const organizerProfile = await storage.getOrganizerProfile(user.id);
+    const application = await storage.getOrganizerApplication(user.id);
+
+    res.json({
+      user: { id: user.id, email: user.email, username: user.username, displayName: user.displayName, role: user.role, avatarUrl: user.avatarUrl },
+      organizerProfile,
+      applicationStatus: application?.status,
+    });
+  });
+
+  app.put("/api/auth/profile", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const { displayName, avatarUrl } = req.body;
+      const updated = await storage.updateUser(req.user!.id, { displayName, avatarUrl });
+
+      if (!updated) {
+        return res.status(404).json({ error: "User not found" });
+      }
+
+      res.json({
+        user: { id: updated.id, email: updated.email, username: updated.username, displayName: updated.displayName, role: updated.role, avatarUrl: updated.avatarUrl },
+      });
+    } catch (error) {
+      console.error("Profile update error:", error);
+      res.status(500).json({ error: "Profile update failed" });
+    }
+  });
+
+  app.post("/api/organizer/apply", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const data = insertOrganizerApplicationSchema.parse(req.body);
+      const userId = req.user!.id;
+
+      const existing = await storage.getOrganizerApplication(userId);
+      if (existing) {
+        return res.status(400).json({ error: "Application already submitted", status: existing.status });
+      }
+
+      if (req.user!.role === "organizer") {
+        return res.status(400).json({ error: "Already an approved organizer" });
+      }
+
+      const application = await storage.createOrganizerApplication(userId, data);
+
+      await storage.createAuditLog({
+        userId,
+        action: "apply_organizer",
+        resourceType: "organizer_application",
+        resourceId: application.id,
+      });
+
+      res.json({ application, message: "Application submitted successfully" });
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Invalid input", details: error.errors });
+      }
+      console.error("Application error:", error);
+      res.status(500).json({ error: "Application submission failed" });
+    }
+  });
+
+  app.get("/api/organizer/application", requireAuth, async (req: AuthRequest, res) => {
+    const application = await storage.getOrganizerApplication(req.user!.id);
+    res.json({ application });
+  });
+
+  app.get("/api/admin/applications", requireAdmin, async (req: AuthRequest, res) => {
+    const applications = await storage.getPendingApplications();
+    res.json({ applications });
+  });
+
+  app.post("/api/admin/applications/:id/approve", requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const { id } = req.params;
+      const { adminNotes } = req.body;
+
+      const applications = await storage.getPendingApplications();
+      const application = applications.find(a => a.id === id);
+
+      if (!application) {
+        return res.status(404).json({ error: "Application not found" });
+      }
+
+      await storage.updateOrganizerApplication(id, {
+        status: "approved",
+        adminNotes,
+        reviewedBy: req.user!.id,
+        reviewedAt: new Date(),
+      });
+
+      await storage.updateUser(application.userId, { role: "organizer" });
+
+      await storage.createOrganizerProfile(application.userId, {
+        bowlingCenterName: application.bowlingCenterName,
+        bowlingCenterLocation: application.bowlingCenterLocation,
+        usbcNumber: application.usbcNumber,
+        websiteLink: application.websiteLink,
+        verifiedAt: new Date(),
+      });
+
+      await storage.createNotification({
+        userId: application.userId,
+        type: "application_approved",
+        title: "Application Approved",
+        message: "Your organizer application has been approved! You can now create tournaments.",
+      });
+
+      await storage.createAuditLog({
+        userId: req.user!.id,
+        action: "approve_application",
+        resourceType: "organizer_application",
+        resourceId: id,
+        details: adminNotes,
+      });
+
+      res.json({ message: "Application approved" });
+    } catch (error) {
+      console.error("Approve error:", error);
+      res.status(500).json({ error: "Approval failed" });
+    }
+  });
+
+  app.post("/api/admin/applications/:id/deny", requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const { id } = req.params;
+      const { adminNotes } = req.body;
+
+      const applications = await storage.getPendingApplications();
+      const application = applications.find(a => a.id === id);
+
+      if (!application) {
+        return res.status(404).json({ error: "Application not found" });
+      }
+
+      await storage.updateOrganizerApplication(id, {
+        status: "denied",
+        adminNotes,
+        reviewedBy: req.user!.id,
+        reviewedAt: new Date(),
+      });
+
+      await storage.createNotification({
+        userId: application.userId,
+        type: "application_denied",
+        title: "Application Denied",
+        message: adminNotes || "Your organizer application was not approved at this time.",
+      });
+
+      await storage.createAuditLog({
+        userId: req.user!.id,
+        action: "deny_application",
+        resourceType: "organizer_application",
+        resourceId: id,
+        details: adminNotes,
+      });
+
+      res.json({ message: "Application denied" });
+    } catch (error) {
+      console.error("Deny error:", error);
+      res.status(500).json({ error: "Denial failed" });
+    }
+  });
+
+  app.get("/api/venues", async (req, res) => {
+    const venuesList = await storage.getVenues();
+    res.json({ venues: venuesList });
+  });
+
+  app.post("/api/venues", requireOrganizer, async (req: AuthRequest, res) => {
+    try {
+      const data = insertVenueSchema.parse(req.body);
+      const venue = await storage.createVenue(data);
+
+      await storage.createAuditLog({
+        userId: req.user!.id,
+        action: "create_venue",
+        resourceType: "venue",
+        resourceId: venue.id,
+      });
+
+      res.json({ venue });
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Invalid input", details: error.errors });
+      }
+      console.error("Create venue error:", error);
+      res.status(500).json({ error: "Venue creation failed" });
+    }
+  });
+
+  app.get("/api/tournaments", async (req, res) => {
+    try {
+      const { search, startDate, endDate, minFee, maxFee, format, limit, offset } = req.query;
+
+      const filters = {
+        search: search as string,
+        startDate: startDate ? new Date(startDate as string) : undefined,
+        endDate: endDate ? new Date(endDate as string) : undefined,
+        minFee: minFee ? parseFloat(minFee as string) : undefined,
+        maxFee: maxFee ? parseFloat(maxFee as string) : undefined,
+        format: format as string,
+        limit: limit ? parseInt(limit as string) : 50,
+        offset: offset ? parseInt(offset as string) : 0,
+      };
+
+      const tournamentsList = await storage.getTournaments(filters);
+
+      const tournamentsWithDetails = await Promise.all(
+        tournamentsList.map(async (t) => {
+          const venue = t.venueId ? await storage.getVenue(t.venueId) : null;
+          const profile = await storage.getOrganizerProfile(t.organizerId);
+          return { ...t, venue, organizer: profile };
+        })
+      );
+
+      res.json({ tournaments: tournamentsWithDetails });
+    } catch (error) {
+      console.error("Get tournaments error:", error);
+      res.status(500).json({ error: "Failed to fetch tournaments" });
+    }
+  });
+
+  app.get("/api/tournaments/:id", async (req, res) => {
+    try {
+      const tournament = await storage.getTournament(req.params.id);
+
+      if (!tournament) {
+        return res.status(404).json({ error: "Tournament not found" });
+      }
+
+      const venue = tournament.venueId ? await storage.getVenue(tournament.venueId) : null;
+      const profile = await storage.getOrganizerProfile(tournament.organizerId);
+      const registrations = await storage.getRegistrationsByTournament(tournament.id);
+
+      res.json({
+        tournament: { ...tournament, venue, organizer: profile },
+        registrationCount: registrations.length,
+      });
+    } catch (error) {
+      console.error("Get tournament error:", error);
+      res.status(500).json({ error: "Failed to fetch tournament" });
+    }
+  });
+
+  app.post("/api/tournaments", requireOrganizer, async (req: AuthRequest, res) => {
+    try {
+      const data = insertTournamentSchema.parse(req.body);
+      const organizerProfile = await storage.getOrganizerProfile(req.user!.id);
+
+      if (!organizerProfile) {
+        return res.status(403).json({ error: "Organizer profile not found" });
+      }
+
+      const tournament = await storage.createTournament({
+        ...data,
+        organizerId: organizerProfile.id,
+      });
+
+      await storage.createAuditLog({
+        userId: req.user!.id,
+        action: "create_tournament",
+        resourceType: "tournament",
+        resourceId: tournament.id,
+      });
+
+      res.json({ tournament });
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Invalid input", details: error.errors });
+      }
+      console.error("Create tournament error:", error);
+      res.status(500).json({ error: "Tournament creation failed" });
+    }
+  });
+
+  app.put("/api/tournaments/:id", requireOrganizer, async (req: AuthRequest, res) => {
+    try {
+      const tournament = await storage.getTournament(req.params.id);
+
+      if (!tournament) {
+        return res.status(404).json({ error: "Tournament not found" });
+      }
+
+      const organizerProfile = await storage.getOrganizerProfile(req.user!.id);
+      if (tournament.organizerId !== organizerProfile?.id && req.user!.role !== "admin") {
+        return res.status(403).json({ error: "Not authorized to edit this tournament" });
+      }
+
+      const updated = await storage.updateTournament(req.params.id, req.body);
+
+      await storage.createAuditLog({
+        userId: req.user!.id,
+        action: "update_tournament",
+        resourceType: "tournament",
+        resourceId: req.params.id,
+      });
+
+      res.json({ tournament: updated });
+    } catch (error) {
+      console.error("Update tournament error:", error);
+      res.status(500).json({ error: "Tournament update failed" });
+    }
+  });
+
+  app.delete("/api/tournaments/:id", requireOrganizer, async (req: AuthRequest, res) => {
+    try {
+      const tournament = await storage.getTournament(req.params.id);
+
+      if (!tournament) {
+        return res.status(404).json({ error: "Tournament not found" });
+      }
+
+      const organizerProfile = await storage.getOrganizerProfile(req.user!.id);
+      if (tournament.organizerId !== organizerProfile?.id && req.user!.role !== "admin") {
+        return res.status(403).json({ error: "Not authorized to delete this tournament" });
+      }
+
+      await storage.deleteTournament(req.params.id);
+
+      await storage.createAuditLog({
+        userId: req.user!.id,
+        action: "delete_tournament",
+        resourceType: "tournament",
+        resourceId: req.params.id,
+      });
+
+      res.json({ message: "Tournament deleted" });
+    } catch (error) {
+      console.error("Delete tournament error:", error);
+      res.status(500).json({ error: "Tournament deletion failed" });
+    }
+  });
+
+  app.get("/api/organizer/tournaments", requireOrganizer, async (req: AuthRequest, res) => {
+    try {
+      const organizerProfile = await storage.getOrganizerProfile(req.user!.id);
+
+      if (!organizerProfile) {
+        return res.status(403).json({ error: "Organizer profile not found" });
+      }
+
+      const tournamentsList = await storage.getTournamentsByOrganizer(organizerProfile.id);
+
+      const tournamentsWithDetails = await Promise.all(
+        tournamentsList.map(async (t) => {
+          const venue = t.venueId ? await storage.getVenue(t.venueId) : null;
+          const registrations = await storage.getRegistrationsByTournament(t.id);
+          return { ...t, venue, registrationCount: registrations.length };
+        })
+      );
+
+      res.json({ tournaments: tournamentsWithDetails });
+    } catch (error) {
+      console.error("Get organizer tournaments error:", error);
+      res.status(500).json({ error: "Failed to fetch tournaments" });
+    }
+  });
+
+  app.get("/api/tournaments/:id/registrations", requireOrganizer, async (req: AuthRequest, res) => {
+    try {
+      const tournament = await storage.getTournament(req.params.id);
+
+      if (!tournament) {
+        return res.status(404).json({ error: "Tournament not found" });
+      }
+
+      const organizerProfile = await storage.getOrganizerProfile(req.user!.id);
+      if (tournament.organizerId !== organizerProfile?.id && req.user!.role !== "admin") {
+        return res.status(403).json({ error: "Not authorized to view registrations" });
+      }
+
+      const registrations = await storage.getRegistrationsByTournament(req.params.id);
+      res.json({ registrations });
+    } catch (error) {
+      console.error("Get registrations error:", error);
+      res.status(500).json({ error: "Failed to fetch registrations" });
+    }
+  });
+
+  app.post("/api/tournaments/:id/register", async (req, res) => {
+    try {
+      const data = insertRegistrationSchema.parse({
+        ...req.body,
+        tournamentId: req.params.id,
+      });
+
+      const tournament = await storage.getTournament(req.params.id);
+      if (!tournament) {
+        return res.status(404).json({ error: "Tournament not found" });
+      }
+
+      if (tournament.status !== "published") {
+        return res.status(400).json({ error: "Tournament is not accepting registrations" });
+      }
+
+      const authReq = req as AuthRequest;
+      const registration = await storage.createRegistration({
+        ...data,
+        userId: authReq.user?.id,
+      });
+
+      const organizerProfile = await storage.getOrganizerProfile(tournament.organizerId);
+      if (organizerProfile) {
+        await storage.createNotification({
+          userId: organizerProfile.userId,
+          type: "new_registration",
+          title: "New Registration",
+          message: `${data.bowlerName} registered for ${tournament.name}`,
+          relatedId: tournament.id,
+        });
+      }
+
+      res.json({ registration, message: "Registration successful" });
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Invalid input", details: error.errors });
+      }
+      console.error("Registration error:", error);
+      res.status(500).json({ error: "Registration failed" });
+    }
+  });
+
+  app.post("/api/tournaments/:id/interest", async (req, res) => {
+    try {
+      const { bowlerName, email } = req.body;
+
+      if (!bowlerName || !email) {
+        return res.status(400).json({ error: "Name and email required" });
+      }
+
+      const tournament = await storage.getTournament(req.params.id);
+      if (!tournament) {
+        return res.status(404).json({ error: "Tournament not found" });
+      }
+
+      const authReq = req as AuthRequest;
+      const registration = await storage.createRegistration({
+        tournamentId: req.params.id,
+        bowlerName,
+        email,
+        status: "interested",
+        userId: authReq.user?.id,
+      });
+
+      res.json({ registration, message: "Interest recorded" });
+    } catch (error) {
+      console.error("Interest error:", error);
+      res.status(500).json({ error: "Failed to record interest" });
+    }
+  });
+
+  app.get("/api/favorites", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const favoritesList = await storage.getFavoritesByUser(req.user!.id);
+
+      const tournamentsWithDetails = await Promise.all(
+        favoritesList.map(async (f) => {
+          const tournament = await storage.getTournament(f.tournamentId);
+          if (!tournament) return null;
+          const venue = tournament.venueId ? await storage.getVenue(tournament.venueId) : null;
+          const profile = await storage.getOrganizerProfile(tournament.organizerId);
+          return { ...tournament, venue, organizer: profile, favoriteId: f.id };
+        })
+      );
+
+      res.json({ favorites: tournamentsWithDetails.filter(Boolean) });
+    } catch (error) {
+      console.error("Get favorites error:", error);
+      res.status(500).json({ error: "Failed to fetch favorites" });
+    }
+  });
+
+  app.post("/api/tournaments/:id/favorite", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const tournament = await storage.getTournament(req.params.id);
+      if (!tournament) {
+        return res.status(404).json({ error: "Tournament not found" });
+      }
+
+      const existing = await storage.getFavorite(req.user!.id, req.params.id);
+      if (existing) {
+        return res.status(400).json({ error: "Already favorited" });
+      }
+
+      const favorite = await storage.createFavorite(req.user!.id, req.params.id);
+      res.json({ favorite });
+    } catch (error) {
+      console.error("Favorite error:", error);
+      res.status(500).json({ error: "Failed to favorite" });
+    }
+  });
+
+  app.delete("/api/tournaments/:id/favorite", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await storage.deleteFavorite(req.user!.id, req.params.id);
+      res.json({ message: "Removed from favorites" });
+    } catch (error) {
+      console.error("Unfavorite error:", error);
+      res.status(500).json({ error: "Failed to unfavorite" });
+    }
+  });
+
+  app.get("/api/follows", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const followsList = await storage.getFollowsByUser(req.user!.id);
+
+      const organizersWithDetails = await Promise.all(
+        followsList.map(async (f) => {
+          const profile = await storage.getOrganizerProfile(f.organizerId);
+          return profile ? { ...profile, followId: f.id } : null;
+        })
+      );
+
+      res.json({ follows: organizersWithDetails.filter(Boolean) });
+    } catch (error) {
+      console.error("Get follows error:", error);
+      res.status(500).json({ error: "Failed to fetch follows" });
+    }
+  });
+
+  app.post("/api/organizers/:id/follow", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const existing = await storage.getFollow(req.user!.id, req.params.id);
+      if (existing) {
+        return res.status(400).json({ error: "Already following" });
+      }
+
+      const follow = await storage.createFollow(req.user!.id, req.params.id);
+      res.json({ follow });
+    } catch (error) {
+      console.error("Follow error:", error);
+      res.status(500).json({ error: "Failed to follow" });
+    }
+  });
+
+  app.delete("/api/organizers/:id/follow", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await storage.deleteFollow(req.user!.id, req.params.id);
+      res.json({ message: "Unfollowed" });
+    } catch (error) {
+      console.error("Unfollow error:", error);
+      res.status(500).json({ error: "Failed to unfollow" });
+    }
+  });
+
+  app.get("/api/organizers/:id", async (req, res) => {
+    try {
+      const [profile] = await Promise.all([
+        storage.getOrganizerProfile(req.params.id),
+      ]);
+
+      if (!profile) {
+        return res.status(404).json({ error: "Organizer not found" });
+      }
+
+      const tournamentsList = await storage.getTournamentsByOrganizer(profile.id);
+      const publishedTournaments = tournamentsList.filter(t => t.status === "published");
+
+      res.json({ organizer: profile, tournaments: publishedTournaments });
+    } catch (error) {
+      console.error("Get organizer error:", error);
+      res.status(500).json({ error: "Failed to fetch organizer" });
+    }
+  });
+
+  app.get("/api/notifications", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const notificationsList = await storage.getNotificationsByUser(req.user!.id);
+      res.json({ notifications: notificationsList });
+    } catch (error) {
+      console.error("Get notifications error:", error);
+      res.status(500).json({ error: "Failed to fetch notifications" });
+    }
+  });
+
+  app.post("/api/notifications/:id/read", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await storage.markNotificationRead(req.params.id);
+      res.json({ message: "Marked as read" });
+    } catch (error) {
+      console.error("Mark read error:", error);
+      res.status(500).json({ error: "Failed to mark as read" });
+    }
+  });
+
+  app.post("/api/notifications/read-all", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await storage.markAllNotificationsRead(req.user!.id);
+      res.json({ message: "All marked as read" });
+    } catch (error) {
+      console.error("Mark all read error:", error);
+      res.status(500).json({ error: "Failed to mark all as read" });
+    }
+  });
 
   const httpServer = createServer(app);
-
   return httpServer;
 }
