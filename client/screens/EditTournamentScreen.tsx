@@ -89,8 +89,7 @@ export default function EditTournamentScreen() {
       return;
     }
 
-    const parsedDate = new Date(startDate);
-    if (isNaN(parsedDate.getTime())) {
+    if (!startDate.match(/^\d{4}-\d{2}-\d{2}$/)) {
       Alert.alert("Error", "Please enter a valid date (YYYY-MM-DD)");
       return;
     }
@@ -101,7 +100,7 @@ export default function EditTournamentScreen() {
         data: {
           name: name.trim(),
           description: description.trim() || undefined,
-          startDate: parsedDate.toISOString(),
+          startDate: startDate,
           entryFee: entryFee || undefined,
           format: format as any,
           prizeFund: prizeFund.trim() || undefined,

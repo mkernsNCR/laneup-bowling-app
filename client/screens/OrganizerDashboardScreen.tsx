@@ -1,5 +1,5 @@
 import React, { useCallback } from "react";
-import { View, StyleSheet, FlatList, RefreshControl, Pressable, Animated } from "react-native";
+import { View, StyleSheet, FlatList, RefreshControl, Pressable, Animated, ActivityIndicator } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useHeaderHeight } from "@react-navigation/elements";
@@ -129,6 +129,14 @@ export default function OrganizerDashboardScreen() {
     []
   );
 
+  if (isLoading && !tournaments) {
+    return (
+      <ThemedView style={[styles.container, styles.loadingContainer]}>
+        <ActivityIndicator size="large" color={theme.primary} />
+      </ThemedView>
+    );
+  }
+
   return (
     <ThemedView style={styles.container}>
       <FlatList
@@ -167,6 +175,10 @@ export default function OrganizerDashboardScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  loadingContainer: {
+    justifyContent: "center",
+    alignItems: "center",
   },
   listContent: {
     paddingHorizontal: Spacing.lg,
