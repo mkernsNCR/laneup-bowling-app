@@ -70,7 +70,7 @@ function VerificationModal({
   if (!registration) return null;
 
   const handleLookupUSBC = () => {
-    const usbcUrl = `https://bowl.com/find-a-member`;
+    const usbcUrl = `http://webapps.bowl.com/USBCFindA/Home/Member`;
     Linking.openURL(usbcUrl);
   };
 
