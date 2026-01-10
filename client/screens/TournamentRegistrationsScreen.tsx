@@ -9,7 +9,7 @@ import { ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { Spacing, BorderRadius, Shadows, Typography } from "@/constants/theme";
 import { useTheme } from "@/hooks/useTheme";
-import { useTournamentRegistrations, useVerifyRegistration, useComputeHandicap } from "@/lib/api";
+import { useTournamentRegistrations, useVerifyRegistration } from "@/lib/api";
 import type { Registration, AverageVerificationStatus } from "@/lib/types";
 import type { RootStackParamList } from "@/navigation/RootStackNavigator";
 
@@ -169,14 +169,10 @@ function RegistrationCard({
   registration,
   index,
   onVerifyPress,
-  onComputeHandicap,
-  isComputingHandicap,
 }: {
   registration: Registration;
   index: number;
   onVerifyPress: () => void;
-  onComputeHandicap: () => void;
-  isComputingHandicap: boolean;
 }) {
   const { theme } = useTheme();
 
@@ -265,17 +261,6 @@ function RegistrationCard({
           <ThemedText style={[styles.notesText, { color: theme.textSecondary }]}>{registration.verificationNotes}</ThemedText>
         </View>
       ) : null}
-
-      <Pressable 
-        style={[styles.computeButton, { borderColor: theme.border, opacity: isComputingHandicap ? 0.5 : 1 }]} 
-        onPress={onComputeHandicap}
-        disabled={isComputingHandicap}
-      >
-        <Feather name="percent" size={14} color={theme.text} />
-        <ThemedText style={styles.computeButtonText}>
-          {isComputingHandicap ? "Computing..." : "Compute Handicap"}
-        </ThemedText>
-      </Pressable>
     </View>
   );
 }
@@ -302,29 +287,14 @@ export default function TournamentRegistrationsScreen() {
   const tournamentId = route.params.tournamentId;
   const { data: registrations, isLoading, refetch, isRefetching } = useTournamentRegistrations(tournamentId);
   const verifyMutation = useVerifyRegistration(tournamentId);
-  const computeHandicapMutation = useComputeHandicap(tournamentId);
 
   const [selectedRegistration, setSelectedRegistration] = useState<Registration | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
-  const [computingId, setComputingId] = useState<string | null>(null);
 
   const handleVerifyPress = useCallback((registration: Registration) => {
     setSelectedRegistration(registration);
     setModalVisible(true);
   }, []);
-
-  const handleComputeHandicap = useCallback(async (registrationId: string) => {
-    setComputingId(registrationId);
-    try {
-      await computeHandicapMutation.mutateAsync(registrationId);
-      refetch();
-      Alert.alert("Success", "Handicap computed successfully");
-    } catch (error: any) {
-      Alert.alert("Error", error.message || "Failed to compute handicap");
-    } finally {
-      setComputingId(null);
-    }
-  }, [computeHandicapMutation, refetch]);
 
   const handleUpdateStatus = useCallback(async (status: AverageVerificationStatus, notes?: string) => {
     if (!selectedRegistration) return;
@@ -348,11 +318,9 @@ export default function TournamentRegistrationsScreen() {
         registration={item} 
         index={index} 
         onVerifyPress={() => handleVerifyPress(item)}
-        onComputeHandicap={() => handleComputeHandicap(item.id)}
-        isComputingHandicap={computingId === item.id}
       />
     ),
-    [handleVerifyPress, handleComputeHandicap, computingId]
+    [handleVerifyPress]
   );
 
   const verifiedCount = registrations?.filter(r => r.averageVerificationStatus === "verified").length || 0;

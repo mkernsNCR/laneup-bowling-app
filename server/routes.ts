@@ -500,10 +500,38 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const authReq = req as AuthRequest;
-      const registration = await storage.createRegistration({
+      let registration = await storage.createRegistration({
         ...data,
         userId: authReq.user?.id,
       });
+
+      // Auto-compute handicap if policy exists and bowler has an average
+      try {
+        const policy = await storage.getHandicapPolicy(req.params.id);
+        if (policy && policy.enabled && registration.average) {
+          const input = {
+            enteringAverage: registration.average,
+            averageSource: "manual" as const,
+            averageSourceDetails: "Self-reported average",
+            gamesUsed: null,
+          };
+          const result = computeHandicap(input, policy);
+          registration = (await storage.updateRegistration(registration.id, {
+            handicap: result.computedHandicap,
+          })) || registration;
+          
+          await storage.createHandicapSnapshot({
+            registrationId: registration.id,
+            policyVersion: policy.version,
+            enteringAverage: result.enteringAverage,
+            computedHandicap: result.computedHandicap,
+            computationNotes: result.computationNotes,
+            computedBy: "system",
+          });
+        }
+      } catch (handicapError) {
+        console.error("Auto-compute handicap error:", handicapError);
+      }
 
       const organizerProfile = await storage.getOrganizerProfile(tournament.organizerId);
       if (organizerProfile) {
