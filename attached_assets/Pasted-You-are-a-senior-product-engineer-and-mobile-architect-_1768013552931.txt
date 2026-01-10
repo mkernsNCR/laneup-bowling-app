@@ -1,0 +1,83 @@
+You are a senior product engineer and mobile architect. Build a mobile app (iOS + Android) called “LaneUp” that functions as a bowling tournament discovery and organizer platform.
+
+High-level goal
+- A mobile-first version of a tournament listing site (similar to TournamentBowl-style listings) with modern UX.
+- Critical rule: only authenticated users with organizer privileges can create, edit, or publish tournaments. Everyone can browse.
+
+Target stack (choose and justify one, then proceed)
+- Mobile: React Native (Expo) with TypeScript
+- Backend: Node.js (NestJS or Express) OR Python (FastAPI)
+- Database: PostgreSQL
+- Auth: Email/password + OAuth (Google/Apple) using JWT + refresh tokens
+- File storage: S3-compatible (for flyer images)
+- Maps: Google Maps/Apple Maps deep links
+
+Deliverables
+1) Product requirements + assumptions
+- Define user roles: Guest, Bowler (signed-in), Organizer (approved), Admin
+- Define permissions clearly per role
+- Define the exact organizer onboarding + approval workflow
+
+2) Data model
+Provide a PostgreSQL schema (tables, columns, types, indexes, constraints) for:
+- users, roles, organizer_profiles, organizer_applications
+- tournaments, tournament_images, divisions, entries/registrations
+- venues/bowling_centers, addresses, geolocation fields
+- favorites/follows, notifications, audit_logs
+Include “soft delete” strategy and audit fields.
+
+3) API design
+Create REST endpoints (or GraphQL if you strongly prefer, but choose one) for:
+- auth (signup, login, refresh, logout, password reset)
+- organizer application submission, admin approval/denial
+- tournament CRUD (only organizer/admin)
+- browse/search tournaments (open to everyone)
+- favorites/follows
+- registration (MVP: signup without payment; v2: payments)
+For each endpoint: method, path, request JSON, response JSON, error codes.
+Include pagination, filtering, and sorting for search.
+
+4) Security and abuse prevention
+- Enforce “organizer-only posting” server-side (never rely on client checks)
+- Rate limiting, spam checks, and basic anti-abuse rules
+- Validation rules for tournament posting
+- Audit logging for sensitive actions
+- Data privacy considerations
+
+5) Mobile app UX + screens
+Define screens and navigation:
+- Home (tournament feed)
+- Search/Filters (distance, date range, entry fee, handicap/scratch)
+- Tournament details (format, prize fund, registration link, venue map)
+- Organizer profile + organizer dashboard (my tournaments, create/edit)
+- Organizer application flow
+- Admin moderation (can be a hidden/admin-only screen)
+Provide wireframe-style descriptions and component breakdowns.
+
+6) Implementation plan
+- Repo structure (monorepo or separate)
+- Step-by-step milestones (MVP in 2–4 phases)
+- Testing approach (unit/integration, basic e2e)
+- CI/CD outline
+- Environment config and secrets management
+
+7) Code output
+Generate starter code for:
+- React Native Expo app (TypeScript) with navigation + auth context
+- Backend API with auth middleware, RBAC, and tournament endpoints
+- Database migrations (SQL or ORM migrations)
+- Example seed data
+Include clear instructions to run locally (docker-compose preferred).
+
+Constraints
+- Do not use paid third-party services in MVP besides common essentials (maps, email). Keep it self-hostable.
+- Keep the first release focused on: tournament listing, search, organizer approval, organizer posting.
+- No “social media feed” features in MVP beyond favorites/follows.
+
+Quality bar
+- Be explicit about assumptions.
+- Provide production-minded defaults (validation, error handling, logging).
+- Use simple, readable code (KISS).
+- Ensure the backend is the source of truth for permissions.
+
+Start by asking 5–8 clarifying questions. If answers are not provided, proceed with sensible defaults and state them.
