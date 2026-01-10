@@ -9,6 +9,7 @@ export const tournamentStatusEnum = pgEnum("tournament_status", ["draft", "publi
 export const tournamentFormatEnum = pgEnum("tournament_format", ["scratch", "handicap", "mixed"]);
 export const registrationTypeEnum = pgEnum("registration_type", ["in_app", "external", "both"]);
 export const registrationStatusEnum = pgEnum("registration_status", ["registered", "interested", "cancelled"]);
+export const averageVerificationStatusEnum = pgEnum("average_verification_status", ["unverified", "pending", "verified", "flagged"]);
 
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -149,6 +150,11 @@ export const registrations = pgTable("registrations", {
   handicap: integer("handicap"),
   notes: text("notes"),
   status: registrationStatusEnum("status").default("registered").notNull(),
+  usbcId: text("usbc_id"),
+  averageVerificationStatus: averageVerificationStatusEnum("average_verification_status").default("unverified").notNull(),
+  verifiedBy: varchar("verified_by").references(() => users.id),
+  verifiedAt: timestamp("verified_at"),
+  verificationNotes: text("verification_notes"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

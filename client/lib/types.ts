@@ -72,6 +72,8 @@ export interface Tournament {
   favoriteId?: string;
 }
 
+export type AverageVerificationStatus = "unverified" | "pending" | "verified" | "flagged";
+
 export interface Registration {
   id: string;
   tournamentId: string;
@@ -84,6 +86,11 @@ export interface Registration {
   handicap: number | null;
   notes: string | null;
   status: "registered" | "interested" | "cancelled";
+  usbcId: string | null;
+  averageVerificationStatus: AverageVerificationStatus;
+  verifiedBy: string | null;
+  verifiedAt: string | null;
+  verificationNotes: string | null;
   createdAt: string;
 }
 
