@@ -10,6 +10,7 @@ import { ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { Button } from "@/components/Button";
 import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
+import { DatePicker } from "@/components/DatePicker";
 import { Spacing, BorderRadius, Shadows, Typography } from "@/constants/theme";
 import { useTheme } from "@/hooks/useTheme";
 import { useCreateTournament, useVenues } from "@/lib/api";
@@ -69,7 +70,7 @@ export default function CreateTournamentScreen() {
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [startDate, setStartDate] = useState("");
+  const [startDate, setStartDate] = useState<Date | null>(null);
   const [entryFee, setEntryFee] = useState("");
   const [format, setFormat] = useState("scratch");
   const [prizeFund, setPrizeFund] = useState("");
@@ -95,22 +96,23 @@ export default function CreateTournamentScreen() {
       Alert.alert("Error", "Please enter a tournament name");
       return;
     }
-    if (!startDate.trim()) {
-      Alert.alert("Error", "Please enter a start date");
+    if (!startDate) {
+      Alert.alert("Error", "Please select a start date");
       return;
     }
 
-    const parsedDate = new Date(startDate);
-    if (isNaN(parsedDate.getTime())) {
-      Alert.alert("Error", "Please enter a valid date (YYYY-MM-DD)");
-      return;
-    }
+    const formatDateToYYYYMMDD = (date: Date) => {
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, "0");
+      const day = String(date.getDate()).padStart(2, "0");
+      return `${year}-${month}-${day}`;
+    };
 
     try {
       const payload: any = {
         name: name.trim(),
         description: description.trim() || undefined,
-        startDate: parsedDate.toISOString(),
+        startDate: formatDateToYYYYMMDD(startDate),
         entryFee: entryFee ? entryFee : undefined,
         format: format as any,
         prizeFund: prizeFund.trim() || undefined,
@@ -178,13 +180,12 @@ export default function CreateTournamentScreen() {
           </View>
 
           <View style={styles.inputGroup}>
-            <ThemedText style={styles.label}>Start Date * (YYYY-MM-DD)</ThemedText>
-            <TextInput
-              style={[styles.input, { backgroundColor: theme.backgroundSecondary, color: theme.text, borderColor: theme.border }]}
-              placeholder="2025-03-15"
-              placeholderTextColor={theme.textSecondary}
+            <ThemedText style={styles.label}>Start Date *</ThemedText>
+            <DatePicker
               value={startDate}
-              onChangeText={setStartDate}
+              onChange={setStartDate}
+              placeholder="Select start date"
+              minimumDate={new Date()}
             />
           </View>
 

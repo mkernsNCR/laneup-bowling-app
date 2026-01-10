@@ -10,6 +10,7 @@ import { ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
 import { Button } from "@/components/Button";
 import { KeyboardAwareScrollViewCompat } from "@/components/KeyboardAwareScrollViewCompat";
+import { DatePicker } from "@/components/DatePicker";
 import { Spacing, BorderRadius, Typography } from "@/constants/theme";
 import { useTheme } from "@/hooks/useTheme";
 import { useTournament, useUpdateTournament, useDeleteTournament } from "@/lib/api";
@@ -60,7 +61,7 @@ export default function EditTournamentScreen() {
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [startDate, setStartDate] = useState("");
+  const [startDate, setStartDate] = useState<Date | null>(null);
   const [entryFee, setEntryFee] = useState("");
   const [format, setFormat] = useState("scratch");
   const [prizeFund, setPrizeFund] = useState("");
@@ -73,7 +74,9 @@ export default function EditTournamentScreen() {
       const t = data.tournament;
       setName(t.name);
       setDescription(t.description || "");
-      setStartDate(t.startDate.split("T")[0]);
+      const dateStr = t.startDate.split("T")[0];
+      const [year, month, day] = dateStr.split("-").map(Number);
+      setStartDate(new Date(year, month - 1, day));
       setEntryFee(t.entryFee || "");
       setFormat(t.format);
       setPrizeFund(t.prizeFund || "");
@@ -89,10 +92,17 @@ export default function EditTournamentScreen() {
       return;
     }
 
-    if (!startDate.match(/^\d{4}-\d{2}-\d{2}$/)) {
-      Alert.alert("Error", "Please enter a valid date (YYYY-MM-DD)");
+    if (!startDate) {
+      Alert.alert("Error", "Please select a start date");
       return;
     }
+
+    const formatDateToYYYYMMDD = (date: Date) => {
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, "0");
+      const day = String(date.getDate()).padStart(2, "0");
+      return `${year}-${month}-${day}`;
+    };
 
     try {
       await updateMutation.mutateAsync({
@@ -100,7 +110,7 @@ export default function EditTournamentScreen() {
         data: {
           name: name.trim(),
           description: description.trim() || undefined,
-          startDate: startDate,
+          startDate: formatDateToYYYYMMDD(startDate),
           entryFee: entryFee || undefined,
           format: format as any,
           prizeFund: prizeFund.trim() || undefined,
@@ -177,11 +187,11 @@ export default function EditTournamentScreen() {
           </View>
 
           <View style={styles.inputGroup}>
-            <ThemedText style={styles.label}>Start Date (YYYY-MM-DD)</ThemedText>
-            <TextInput
-              style={[styles.input, { backgroundColor: theme.backgroundSecondary, color: theme.text, borderColor: theme.border }]}
+            <ThemedText style={styles.label}>Start Date</ThemedText>
+            <DatePicker
               value={startDate}
-              onChangeText={setStartDate}
+              onChange={setStartDate}
+              placeholder="Select start date"
             />
           </View>
 
