@@ -331,8 +331,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/tournaments", requireOrganizer, async (req: AuthRequest, res) => {
     try {
+      // Extract handicap policy if provided
+      const { handicapPolicy, ...tournamentBody } = req.body;
+
       // Pre-process date fields before schema validation
-      const body = { ...req.body };
+      const body = { ...tournamentBody };
       if (body.startDate && typeof body.startDate === "string") {
         body.startDate = new Date(body.startDate);
       }
@@ -355,6 +358,25 @@ export async function registerRoutes(app: Express): Promise<Server> {
         organizerId: organizerProfile.id,
       });
 
+      // Create handicap policy if provided and format is handicap or mixed
+      let policy = null;
+      if (handicapPolicy && (data.format === "handicap" || data.format === "mixed")) {
+        policy = await storage.createHandicapPolicy({
+          tournamentId: tournament.id,
+          enabled: handicapPolicy.enabled ?? true,
+          baseScore: handicapPolicy.baseScore ?? 230,
+          percent: handicapPolicy.percent ?? "0.9",
+          roundingMode: handicapPolicy.roundingMode ?? "floor",
+          minHandicap: handicapPolicy.minHandicap ?? 0,
+          maxHandicap: handicapPolicy.maxHandicap ?? 60,
+          minGamesRequired: handicapPolicy.minGamesRequired ?? 21,
+          enteringAverageRule: handicapPolicy.enteringAverageRule ?? "usbc_verified",
+          useFallbackComposite: handicapPolicy.useFallbackComposite ?? true,
+          scratchIfNoAverage: handicapPolicy.scratchIfNoAverage ?? true,
+          allowNegativeHandicap: handicapPolicy.allowNegativeHandicap ?? false,
+        });
+      }
+
       await storage.createAuditLog({
         userId: req.user!.id,
         action: "create_tournament",
@@ -362,7 +384,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         resourceId: tournament.id,
       });
 
-      res.json({ tournament });
+      res.json({ tournament, handicapPolicy: policy });
     } catch (error) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: "Invalid input", details: error.errors });

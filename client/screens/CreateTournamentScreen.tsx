@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { View, StyleSheet, TextInput, Alert, ActivityIndicator, Pressable } from "react-native";
+import { View, StyleSheet, TextInput, Alert, ActivityIndicator, Pressable, Switch } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -28,6 +28,21 @@ const registrationOptions = [
   { value: "external", label: "External Link Only" },
   { value: "both", label: "Both" },
 ];
+
+const ROUNDING_OPTIONS = [
+  { value: "floor", label: "Down" },
+  { value: "round", label: "Standard" },
+  { value: "ceil", label: "Up" },
+];
+
+interface HandicapPolicyForm {
+  enabled: boolean;
+  baseScore: string;
+  percent: number;
+  roundingMode: "floor" | "round" | "ceil";
+  minHandicap: string;
+  maxHandicap: string;
+}
 
 function OptionButton({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
   const { theme } = useTheme();
@@ -64,6 +79,17 @@ export default function CreateTournamentScreen() {
   const [venueId, setVenueId] = useState("");
   const [status, setStatus] = useState<"draft" | "published">("draft");
 
+  const [handicapPolicy, setHandicapPolicy] = useState<HandicapPolicyForm>({
+    enabled: true,
+    baseScore: "230",
+    percent: 0.9,
+    roundingMode: "floor",
+    minHandicap: "0",
+    maxHandicap: "60",
+  });
+
+  const showHandicapPolicy = format === "handicap" || format === "mixed";
+
   const handleSubmit = async () => {
     if (!name.trim()) {
       Alert.alert("Error", "Please enter a tournament name");
@@ -81,7 +107,7 @@ export default function CreateTournamentScreen() {
     }
 
     try {
-      await createMutation.mutateAsync({
+      const payload: any = {
         name: name.trim(),
         description: description.trim() || undefined,
         startDate: parsedDate.toISOString(),
@@ -93,7 +119,20 @@ export default function CreateTournamentScreen() {
         externalLink: externalLink.trim() || undefined,
         venueId: venueId || undefined,
         status,
-      });
+      };
+
+      if (showHandicapPolicy) {
+        payload.handicapPolicy = {
+          enabled: handicapPolicy.enabled,
+          baseScore: parseInt(handicapPolicy.baseScore) || 230,
+          percent: handicapPolicy.percent.toString(),
+          roundingMode: handicapPolicy.roundingMode,
+          minHandicap: parseInt(handicapPolicy.minHandicap) || 0,
+          maxHandicap: parseInt(handicapPolicy.maxHandicap) || 60,
+        };
+      }
+
+      await createMutation.mutateAsync(payload);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       Alert.alert("Success", `Tournament ${status === "published" ? "published" : "saved as draft"}!`, [
         { text: "OK", onPress: () => navigation.goBack() },
@@ -189,6 +228,99 @@ export default function CreateTournamentScreen() {
               ))}
             </View>
           </View>
+
+          {showHandicapPolicy ? (
+            <View style={[styles.handicapSection, { backgroundColor: theme.backgroundSecondary, borderColor: theme.border }]}>
+              <View style={styles.handicapHeader}>
+                <ThemedText style={styles.handicapTitle}>Handicap Settings</ThemedText>
+                <Switch
+                  value={handicapPolicy.enabled}
+                  onValueChange={(v) => setHandicapPolicy({ ...handicapPolicy, enabled: v })}
+                  trackColor={{ true: theme.primary }}
+                />
+              </View>
+
+              <View style={styles.handicapRow}>
+                <View style={styles.halfWidth}>
+                  <ThemedText style={styles.smallLabel}>Base Score</ThemedText>
+                  <TextInput
+                    style={[styles.smallInput, { backgroundColor: theme.backgroundTertiary, color: theme.text, borderColor: theme.border }]}
+                    value={handicapPolicy.baseScore}
+                    onChangeText={(v) => setHandicapPolicy({ ...handicapPolicy, baseScore: v })}
+                    keyboardType="number-pad"
+                    placeholder="230"
+                    placeholderTextColor={theme.textSecondary}
+                  />
+                </View>
+                <View style={styles.halfWidth}>
+                  <ThemedText style={styles.smallLabel}>Percentage</ThemedText>
+                  <View style={styles.percentRow}>
+                    {[0.80, 0.90, 1.00].map((p) => (
+                      <Pressable
+                        key={p}
+                        style={[
+                          styles.percentBtn,
+                          { borderColor: handicapPolicy.percent === p ? theme.primary : theme.border },
+                          handicapPolicy.percent === p && { backgroundColor: theme.primary + "20" },
+                        ]}
+                        onPress={() => setHandicapPolicy({ ...handicapPolicy, percent: p })}
+                      >
+                        <ThemedText style={[styles.percentText, handicapPolicy.percent === p && { color: theme.primary }]}>
+                          {(p * 100).toFixed(0)}%
+                        </ThemedText>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              </View>
+
+              <View style={styles.handicapRow}>
+                <View style={styles.halfWidth}>
+                  <ThemedText style={styles.smallLabel}>Min Handicap</ThemedText>
+                  <TextInput
+                    style={[styles.smallInput, { backgroundColor: theme.backgroundTertiary, color: theme.text, borderColor: theme.border }]}
+                    value={handicapPolicy.minHandicap}
+                    onChangeText={(v) => setHandicapPolicy({ ...handicapPolicy, minHandicap: v })}
+                    keyboardType="number-pad"
+                    placeholder="0"
+                    placeholderTextColor={theme.textSecondary}
+                  />
+                </View>
+                <View style={styles.halfWidth}>
+                  <ThemedText style={styles.smallLabel}>Max Handicap</ThemedText>
+                  <TextInput
+                    style={[styles.smallInput, { backgroundColor: theme.backgroundTertiary, color: theme.text, borderColor: theme.border }]}
+                    value={handicapPolicy.maxHandicap}
+                    onChangeText={(v) => setHandicapPolicy({ ...handicapPolicy, maxHandicap: v })}
+                    keyboardType="number-pad"
+                    placeholder="60"
+                    placeholderTextColor={theme.textSecondary}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.inputGroup}>
+                <ThemedText style={styles.smallLabel}>Rounding</ThemedText>
+                <View style={styles.optionsRow}>
+                  {ROUNDING_OPTIONS.map((opt) => (
+                    <Pressable
+                      key={opt.value}
+                      style={[
+                        styles.roundingBtn,
+                        { borderColor: handicapPolicy.roundingMode === opt.value ? theme.primary : theme.border },
+                        handicapPolicy.roundingMode === opt.value && { backgroundColor: theme.primary + "20" },
+                      ]}
+                      onPress={() => setHandicapPolicy({ ...handicapPolicy, roundingMode: opt.value as any })}
+                    >
+                      <ThemedText style={handicapPolicy.roundingMode === opt.value ? { color: theme.primary } : undefined}>
+                        {opt.label}
+                      </ThemedText>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            </View>
+          ) : null}
 
           <View style={styles.inputGroup}>
             <ThemedText style={styles.label}>Divisions</ThemedText>
@@ -320,5 +452,61 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: Spacing.md,
     marginTop: Spacing.lg,
+  },
+  handicapSection: {
+    padding: Spacing.md,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    gap: Spacing.md,
+  },
+  handicapHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  handicapTitle: {
+    ...Typography.subheading,
+    fontSize: 14,
+  },
+  handicapRow: {
+    flexDirection: "row",
+    gap: Spacing.md,
+  },
+  halfWidth: {
+    flex: 1,
+  },
+  smallLabel: {
+    ...Typography.caption,
+    fontSize: 12,
+    marginBottom: Spacing.xs,
+  },
+  smallInput: {
+    height: 40,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: BorderRadius.sm,
+    borderWidth: 1,
+    fontSize: 14,
+  },
+  percentRow: {
+    flexDirection: "row",
+    gap: Spacing.xs,
+  },
+  percentBtn: {
+    flex: 1,
+    padding: Spacing.sm,
+    borderRadius: BorderRadius.sm,
+    borderWidth: 1,
+    alignItems: "center",
+  },
+  percentText: {
+    fontSize: 12,
+    fontWeight: "500",
+  },
+  roundingBtn: {
+    flex: 1,
+    padding: Spacing.sm,
+    borderRadius: BorderRadius.sm,
+    borderWidth: 1,
+    alignItems: "center",
   },
 });
