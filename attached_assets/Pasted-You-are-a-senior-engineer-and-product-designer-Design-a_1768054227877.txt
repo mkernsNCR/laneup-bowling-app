@@ -1,0 +1,99 @@
+You are a senior engineer and product designer. Design and implement handicap calculation for a bowling tournament platform where handicap is configured by organizers/admins and computed by the system. Users never type in a handicap.
+
+Goal
+- Each Tournament has a Handicap Policy configured by organizers/admins.
+- The system automatically selects the bowler’s entering average (based on tournament rules) and calculates handicap for each event, squad, or division.
+- Different tournaments use different handicap equations, so the calculation must be data-driven, not hardcoded.
+
+Core Requirements
+1) Tournament-level configuration (Admin UI + API)
+- Admin can enable/disable handicap per tournament.
+- Admin can select a handicap policy template (predefined) and optionally tweak allowed parameters.
+- Admin must set:
+  - base_score (ex: 230)
+  - percent (ex: 0.90 for 90%)
+  - rounding_rule (floor | round | ceil) and rounding_precision (ex: integer pins)
+  - min_handicap (optional), max_handicap (optional)
+  - scratch_if_no_average (ex: use base_score as avg and handicap 0)
+- Admin can select an entering average rule:
+  - single_league_min_games (default 21)
+  - use_highest_of (single_league_qualified, composite, book, current_season, prior_season) with ordering logic
+  - season_priority (ex: 2024-2025 first, then 2023-2024)
+  - fallback behavior if not enough games (use composite, else scratch rules)
+- Admin can define “average verification sources”:
+  - USBC verified averages (imported)
+  - house/center verified averages (optional)
+  - manual override allowed only for admins with audit trail
+
+2) Computation (Server-side)
+- Handicap is computed on the backend whenever:
+  - a bowler registers
+  - an admin verifies averages
+  - a tournament rule changes
+  - a squad is generated
+- Store the result as a snapshot:
+  - entering_average_used
+  - entering_average_source (composite, league_name, season)
+  - games_used
+  - handicap_value
+  - policy_version_id
+  - computed_at timestamp
+- Never trust client-side numbers for handicap or average.
+
+3) Handicap equation engine
+- Provide a generic formula framework. At minimum support:
+  - Standard: handicap = max(0, (base_score - entering_average) * percent)
+  - Optional: different base scores per division, or percent per division
+  - Optional: cap/limits: min/max handicap
+  - Optional: “drop rule” policies (ex: if average rises/falls beyond threshold, use higher/lower) as a policy extension
+- Must be easy to add new templates without changing business logic code (e.g., add a new policy record/template).
+
+4) Data model
+- Provide database schema (tables/collections) for:
+  - Tournament
+  - HandicapPolicy (with versioning)
+  - HandicapPolicyTemplate
+  - BowlerProfile
+  - BowlerAverageRecord (season, league, games, pins, verified flag, source)
+  - TournamentRegistration
+  - HandicapSnapshot (registration_id, policy_version_id, entering avg, handicap, audit fields)
+  - AdminOverride (who, when, old value, new value, reason)
+- Include validation rules to prevent invalid configurations (percent range, base score > 0, etc).
+
+5) Admin experience
+- Admin sets policy once per tournament.
+- Admin can preview handicap calculations for a list of bowlers (simulation tool):
+  - show which average was selected and why
+  - show resulting handicap and rounding
+- Any change to policy triggers recomputation and updates snapshots, but preserves history by policy version.
+
+6) Security and auditing
+- Only admins can change handicap policy or override averages.
+- All overrides require a reason and are logged.
+- Provide an audit view per bowler: selected average rationale + policy version.
+
+7) Edge cases
+- Bowler has multiple averages in season, some under min games, some over.
+- Bowler has only a composite average but no single league average >= min games.
+- Bowler has no verified average: apply scratch rule.
+- Entering average might exceed base score: handicap should be 0 unless tournament defines negative handicap behavior (usually no).
+- Rounding: apply after caps or before caps? Define and implement consistently (prefer: compute raw -> apply caps -> rounding).
+
+Deliverables
+A) Architecture overview (services/modules)
+B) Policy templates and JSON schema for a HandicapPolicy
+C) Backend pseudocode for:
+   - selectEnteringAverage(bowler, tournamentPolicy)
+   - computeHandicap(enteringAvg, policy)
+   - recomputeHandicapSnapshots(tournamentId)
+D) Example config JSON for:
+   - 90% of 230, integer rounding down, min 0 max 60, min 21 games single-league else use composite else scratch
+E) Admin UI wireframe description for policy setup and simulation preview
+F) Test plan with unit tests and scenario tests for all edge cases
+
+Constraints
+- Do not ask the user to input handicap.
+- Do not require organizers to type custom equations. They choose from templates and set parameters (percent/base/caps/rounding/min games).
+- Prefer deterministic, explainable logic with a “why this average” explanation.
+
+Now produce the system design, data model, and implementation plan, including example JSON and pseudocode.

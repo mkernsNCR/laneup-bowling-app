@@ -10,6 +10,9 @@ export const tournamentFormatEnum = pgEnum("tournament_format", ["scratch", "han
 export const registrationTypeEnum = pgEnum("registration_type", ["in_app", "external", "both"]);
 export const registrationStatusEnum = pgEnum("registration_status", ["registered", "interested", "cancelled"]);
 export const averageVerificationStatusEnum = pgEnum("average_verification_status", ["unverified", "pending", "verified", "flagged"]);
+export const roundingModeEnum = pgEnum("rounding_mode", ["floor", "round", "ceil"]);
+export const enteringAverageRuleEnum = pgEnum("entering_average_rule", ["usbc_verified", "highest_league", "composite", "current_season", "prior_season"]);
+export const averageSourceEnum = pgEnum("average_source", ["usbc", "league", "composite", "house", "manual"]);
 
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -235,6 +238,95 @@ export const auditLogs = pgTable("audit_logs", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
+export const handicapPolicies = pgTable("handicap_policies", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tournamentId: varchar("tournament_id").notNull().references(() => tournaments.id).unique(),
+  enabled: boolean("enabled").default(true).notNull(),
+  baseScore: integer("base_score").default(230).notNull(),
+  percent: decimal("percent", { precision: 5, scale: 4 }).default("0.90").notNull(),
+  roundingMode: roundingModeEnum("rounding_mode").default("floor").notNull(),
+  minHandicap: integer("min_handicap").default(0),
+  maxHandicap: integer("max_handicap"),
+  minGamesRequired: integer("min_games_required").default(21).notNull(),
+  enteringAverageRule: enteringAverageRuleEnum("entering_average_rule").default("usbc_verified").notNull(),
+  useFallbackComposite: boolean("use_fallback_composite").default(true).notNull(),
+  scratchIfNoAverage: boolean("scratch_if_no_average").default(true).notNull(),
+  allowNegativeHandicap: boolean("allow_negative_handicap").default(false).notNull(),
+  version: integer("version").default(1).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  updatedBy: varchar("updated_by").references(() => users.id),
+});
+
+export const handicapPoliciesRelations = relations(handicapPolicies, ({ one }) => ({
+  tournament: one(tournaments, {
+    fields: [handicapPolicies.tournamentId],
+    references: [tournaments.id],
+  }),
+  updatedByUser: one(users, {
+    fields: [handicapPolicies.updatedBy],
+    references: [users.id],
+  }),
+}));
+
+export const bowlerAverageRecords = pgTable("bowler_average_records", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  userId: varchar("user_id").references(() => users.id),
+  usbcId: text("usbc_id"),
+  source: averageSourceEnum("source").notNull(),
+  leagueName: text("league_name"),
+  centerName: text("center_name"),
+  season: text("season"),
+  games: integer("games").notNull(),
+  totalPins: integer("total_pins").notNull(),
+  average: integer("average").notNull(),
+  isVerified: boolean("is_verified").default(false).notNull(),
+  verifiedBy: varchar("verified_by").references(() => users.id),
+  verifiedAt: timestamp("verified_at"),
+  effectiveDate: timestamp("effective_date").defaultNow().notNull(),
+  expiresAt: timestamp("expires_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const bowlerAverageRecordsRelations = relations(bowlerAverageRecords, ({ one }) => ({
+  user: one(users, {
+    fields: [bowlerAverageRecords.userId],
+    references: [users.id],
+  }),
+  verifier: one(users, {
+    fields: [bowlerAverageRecords.verifiedBy],
+    references: [users.id],
+  }),
+}));
+
+export const handicapSnapshots = pgTable("handicap_snapshots", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  registrationId: varchar("registration_id").notNull().references(() => registrations.id),
+  policyVersion: integer("policy_version").notNull(),
+  enteringAverage: integer("entering_average"),
+  averageSource: averageSourceEnum("average_source"),
+  averageSourceDetails: text("average_source_details"),
+  gamesUsed: integer("games_used"),
+  computedHandicap: integer("computed_handicap").notNull(),
+  rawHandicap: decimal("raw_handicap", { precision: 10, scale: 4 }),
+  wasCapped: boolean("was_capped").default(false).notNull(),
+  capApplied: text("cap_applied"),
+  computationNotes: text("computation_notes"),
+  computedBy: varchar("computed_by").references(() => users.id),
+  computedAt: timestamp("computed_at").defaultNow().notNull(),
+});
+
+export const handicapSnapshotsRelations = relations(handicapSnapshots, ({ one }) => ({
+  registration: one(registrations, {
+    fields: [handicapSnapshots.registrationId],
+    references: [registrations.id],
+  }),
+  computedByUser: one(users, {
+    fields: [handicapSnapshots.computedBy],
+    references: [users.id],
+  }),
+}));
+
 export const insertUserSchema = createInsertSchema(users).pick({
   email: true,
   username: true,
@@ -274,6 +366,32 @@ export const insertRegistrationSchema = createInsertSchema(registrations).omit({
   createdAt: true,
 });
 
+export const insertHandicapPolicySchema = createInsertSchema(handicapPolicies).omit({
+  id: true,
+  version: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const updateHandicapPolicySchema = z.object({
+  enabled: z.boolean().optional(),
+  baseScore: z.number().int().min(100).max(300).optional(),
+  percent: z.string().or(z.number()).optional(),
+  roundingMode: z.enum(["floor", "round", "ceil"]).optional(),
+  minHandicap: z.number().int().min(0).nullable().optional(),
+  maxHandicap: z.number().int().min(0).nullable().optional(),
+  minGamesRequired: z.number().int().min(1).max(100).optional(),
+  enteringAverageRule: z.enum(["usbc_verified", "highest_league", "composite", "current_season", "prior_season"]).optional(),
+  useFallbackComposite: z.boolean().optional(),
+  scratchIfNoAverage: z.boolean().optional(),
+  allowNegativeHandicap: z.boolean().optional(),
+});
+
+export const insertBowlerAverageRecordSchema = createInsertSchema(bowlerAverageRecords).omit({
+  id: true,
+  createdAt: true,
+});
+
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
 export type OrganizerProfile = typeof organizerProfiles.$inferSelect;
@@ -285,3 +403,10 @@ export type Favorite = typeof favorites.$inferSelect;
 export type Follow = typeof follows.$inferSelect;
 export type Notification = typeof notifications.$inferSelect;
 export type AuditLog = typeof auditLogs.$inferSelect;
+export type HandicapPolicy = typeof handicapPolicies.$inferSelect;
+export type BowlerAverageRecord = typeof bowlerAverageRecords.$inferSelect;
+export type HandicapSnapshot = typeof handicapSnapshots.$inferSelect;
+
+export type RoundingMode = "floor" | "round" | "ceil";
+export type EnteringAverageRule = "usbc_verified" | "highest_league" | "composite" | "current_season" | "prior_season";
+export type AverageSource = "usbc" | "league" | "composite" | "house" | "manual";
