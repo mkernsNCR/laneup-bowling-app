@@ -535,6 +535,52 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.put("/api/registrations/:id/verify", requireOrganizer, async (req: AuthRequest, res) => {
+    try {
+      const { id } = req.params;
+      const { averageVerificationStatus, verificationNotes } = req.body;
+
+      if (!["unverified", "pending", "verified", "flagged"].includes(averageVerificationStatus)) {
+        return res.status(400).json({ error: "Invalid verification status" });
+      }
+
+      const registration = await storage.getRegistration(id);
+      if (!registration) {
+        return res.status(404).json({ error: "Registration not found" });
+      }
+
+      const tournament = await storage.getTournament(registration.tournamentId);
+      if (!tournament) {
+        return res.status(404).json({ error: "Tournament not found" });
+      }
+
+      const organizerProfile = await storage.getOrganizerProfile(req.user!.id);
+      if (tournament.organizerId !== organizerProfile?.id && req.user!.role !== "admin") {
+        return res.status(403).json({ error: "Not authorized to verify registrations" });
+      }
+
+      const updated = await storage.updateRegistrationVerification(id, {
+        averageVerificationStatus,
+        verificationNotes,
+        verifiedBy: req.user!.id,
+        verifiedAt: new Date(),
+      });
+
+      await storage.createAuditLog({
+        userId: req.user!.id,
+        action: "verify_registration",
+        resourceType: "registration",
+        resourceId: id,
+        details: `Status: ${averageVerificationStatus}${verificationNotes ? `, Notes: ${verificationNotes}` : ""}`,
+      });
+
+      res.json({ registration: updated });
+    } catch (error) {
+      console.error("Verification error:", error);
+      res.status(500).json({ error: "Verification update failed" });
+    }
+  });
+
   app.get("/api/favorites", requireAuth, async (req: AuthRequest, res) => {
     try {
       const favoritesList = await storage.getFavoritesByUser(req.user!.id);

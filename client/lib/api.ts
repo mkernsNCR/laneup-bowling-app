@@ -322,3 +322,21 @@ export function useCreateVenue() {
     },
   });
 }
+
+export function useVerifyRegistration(tournamentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ registrationId, averageVerificationStatus, verificationNotes }: { registrationId: string; averageVerificationStatus: string; verificationNotes?: string }) => {
+      const res = await apiRequest("PUT", `/api/registrations/${registrationId}/verify`, { averageVerificationStatus, verificationNotes });
+      if (!res.ok) {
+        const error = await res.json();
+        throw new Error(error.error || "Failed to update verification");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tournaments", tournamentId, "registrations"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/tournaments"] });
+    },
+  });
+}

@@ -41,6 +41,7 @@ export interface IStorage {
   getRegistrationsByUser(userId: string): Promise<Registration[]>;
   createRegistration(data: Partial<Registration>): Promise<Registration>;
   updateRegistration(id: string, data: Partial<Registration>): Promise<Registration | undefined>;
+  updateRegistrationVerification(id: string, data: { averageVerificationStatus: string; verificationNotes?: string; verifiedBy: string; verifiedAt: Date }): Promise<Registration | undefined>;
 
   getFavorite(userId: string, tournamentId: string): Promise<Favorite | undefined>;
   getFavoritesByUser(userId: string): Promise<Favorite[]>;
@@ -218,6 +219,16 @@ export class DatabaseStorage implements IStorage {
 
   async updateRegistration(id: string, data: Partial<Registration>): Promise<Registration | undefined> {
     const [registration] = await db.update(registrations).set(data).where(eq(registrations.id, id)).returning();
+    return registration || undefined;
+  }
+
+  async updateRegistrationVerification(id: string, data: { averageVerificationStatus: string; verificationNotes?: string; verifiedBy: string; verifiedAt: Date }): Promise<Registration | undefined> {
+    const [registration] = await db.update(registrations).set({
+      averageVerificationStatus: data.averageVerificationStatus as any,
+      verificationNotes: data.verificationNotes || null,
+      verifiedBy: data.verifiedBy,
+      verifiedAt: data.verifiedAt,
+    }).where(eq(registrations.id, id)).returning();
     return registration || undefined;
   }
 
