@@ -718,15 +718,46 @@ export async function registerRoutes(app: Express): Promise<Server> {
         updatedBy: req.user!.id,
       });
 
+      // Compute handicaps for all existing registrations with averages
+      const registrations = await storage.getRegistrationsByTournament(req.params.id);
+      let computedCount = 0;
+      for (const registration of registrations) {
+        if (registration.average && policy.enabled) {
+          try {
+            const input = {
+              enteringAverage: registration.average,
+              averageSource: "manual" as const,
+              averageSourceDetails: "Self-reported average",
+              gamesUsed: null,
+            };
+            const result = computeHandicap(input, policy);
+            await storage.updateRegistration(registration.id, {
+              handicap: result.computedHandicap,
+            });
+            await storage.createHandicapSnapshot({
+              registrationId: registration.id,
+              policyVersion: policy.version,
+              enteringAverage: result.enteringAverage,
+              computedHandicap: result.computedHandicap,
+              computationNotes: `Policy created: ${result.computationNotes}`,
+              computedBy: req.user!.id,
+            });
+            computedCount++;
+          } catch (err) {
+            console.error(`Failed to compute handicap for registration ${registration.id}:`, err);
+          }
+        }
+      }
+
       await storage.createAuditLog({
         userId: req.user!.id,
         action: "create_handicap_policy",
         resourceType: "handicap_policy",
         resourceId: policy.id,
-        details: JSON.stringify(data),
+        details: JSON.stringify({ ...data, computedCount }),
       });
 
-      res.json({ policy, summary: formatPolicySummary(policy) });
+      res.json({ policy, summary: formatPolicySummary(policy), computedCount });
     } catch (error) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: "Invalid input", details: error.errors });
@@ -758,15 +789,46 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Handicap policy not found" });
       }
 
+      // Recompute handicaps for all registrations with averages
+      const registrations = await storage.getRegistrationsByTournament(req.params.id);
+      let recomputedCount = 0;
+      for (const registration of registrations) {
+        if (registration.average && policy.enabled) {
+          try {
+            const input = {
+              enteringAverage: registration.average,
+              averageSource: "manual" as const,
+              averageSourceDetails: "Self-reported average",
+              gamesUsed: null,
+            };
+            const result = computeHandicap(input, policy);
+            await storage.updateRegistration(registration.id, {
+              handicap: result.computedHandicap,
+            });
+            await storage.createHandicapSnapshot({
+              registrationId: registration.id,
+              policyVersion: policy.version,
+              enteringAverage: result.enteringAverage,
+              computedHandicap: result.computedHandicap,
+              computationNotes: `Policy updated: ${result.computationNotes}`,
+              computedBy: req.user!.id,
+            });
+            recomputedCount++;
+          } catch (err) {
+            console.error(`Failed to recompute handicap for registration ${registration.id}:`, err);
+          }
+        }
+      }
+
       await storage.createAuditLog({
         userId: req.user!.id,
         action: "update_handicap_policy",
         resourceType: "handicap_policy",
         resourceId: policy.id,
-        details: JSON.stringify(data),
+        details: JSON.stringify({ ...data, recomputedCount }),
       });
 
-      res.json({ policy, summary: formatPolicySummary(policy) });
+      res.json({ policy, summary: formatPolicySummary(policy), recomputedCount });
     } catch (error) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ error: "Invalid input", details: error.errors });
