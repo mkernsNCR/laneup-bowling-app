@@ -13,7 +13,7 @@ import { ThemedView } from "@/components/ThemedView";
 import { Button } from "@/components/Button";
 import { Spacing, BorderRadius, Shadows, Typography } from "@/constants/theme";
 import { useTheme } from "@/hooks/useTheme";
-import { useTournament, useToggleFavorite, useFavorites } from "@/lib/api";
+import { useTournament, useToggleFavorite, useFavorites, useHandicapPolicy } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type { RootStackParamList } from "@/navigation/RootStackNavigator";
 import defaultTournamentPlaceholder from "../../assets/images/default-tournament-placeholder.png";
@@ -47,8 +47,11 @@ export default function TournamentDetailScreen() {
   const { data, isLoading } = useTournament(route.params.id);
   const { data: favorites } = useFavorites();
   const toggleFavorite = useToggleFavorite();
+  const { data: handicapData } = useHandicapPolicy(route.params.id);
 
   const tournament = data?.tournament;
+  const handicapPolicy = handicapData?.policy;
+  const showHandicapInfo = tournament && (tournament.format === "handicap" || tournament.format === "mixed") && handicapPolicy;
   const isFavorited = favorites?.some((f) => f.id === tournament?.id) || false;
 
   const handleFavorite = () => {
@@ -161,6 +164,37 @@ export default function TournamentDetailScreen() {
               <InfoRow icon="users" label="Registered" value={`${data.registrationCount} bowlers`} />
             ) : null}
           </View>
+
+          {showHandicapInfo ? (
+            <View style={[styles.section, { backgroundColor: theme.backgroundSecondary }, Shadows.card]}>
+              <ThemedText style={styles.sectionTitle}>Handicap Policy</ThemedText>
+              <View style={styles.handicapGrid}>
+                <View style={styles.handicapItem}>
+                  <ThemedText style={[styles.handicapLabel, { color: theme.textSecondary }]}>Base Score</ThemedText>
+                  <ThemedText style={styles.handicapValue}>{handicapPolicy.baseScore}</ThemedText>
+                </View>
+                <View style={styles.handicapItem}>
+                  <ThemedText style={[styles.handicapLabel, { color: theme.textSecondary }]}>Percentage</ThemedText>
+                  <ThemedText style={styles.handicapValue}>{(parseFloat(handicapPolicy.percent) * 100).toFixed(0)}%</ThemedText>
+                </View>
+                <View style={styles.handicapItem}>
+                  <ThemedText style={[styles.handicapLabel, { color: theme.textSecondary }]}>Max Handicap</ThemedText>
+                  <ThemedText style={styles.handicapValue}>{handicapPolicy.maxHandicap ?? "None"}</ThemedText>
+                </View>
+                <View style={styles.handicapItem}>
+                  <ThemedText style={[styles.handicapLabel, { color: theme.textSecondary }]}>Rounding</ThemedText>
+                  <ThemedText style={styles.handicapValue}>
+                    {handicapPolicy.roundingMode === "floor" ? "Down" : handicapPolicy.roundingMode === "ceil" ? "Up" : "Standard"}
+                  </ThemedText>
+                </View>
+              </View>
+              <ThemedText style={[styles.handicapNote, { color: theme.textSecondary }]}>
+                {handicapPolicy.scratchIfNoAverage 
+                  ? "Bowlers without a qualifying average will bowl scratch." 
+                  : "All bowlers must have a qualifying average to participate."}
+              </ThemedText>
+            </View>
+          ) : null}
 
           {tournament.venue ? (
             <Pressable onPress={handleOpenMap}>
@@ -338,5 +372,27 @@ const styles = StyleSheet.create({
   },
   ctaButton: {
     width: "100%",
+  },
+  handicapGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Spacing.md,
+  },
+  handicapItem: {
+    width: "45%",
+  },
+  handicapLabel: {
+    ...Typography.caption,
+    fontSize: 12,
+  },
+  handicapValue: {
+    ...Typography.body,
+    fontWeight: "600",
+    marginTop: 2,
+  },
+  handicapNote: {
+    ...Typography.caption,
+    marginTop: Spacing.sm,
+    fontStyle: "italic",
   },
 });
