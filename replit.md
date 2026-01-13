@@ -10,6 +10,7 @@ LaneUp is a mobile-first bowling tournament discovery and organizer platform. It
 - Organizer application and approval workflow
 - Tournament creation, editing, and registration management
 - Favorites and notifications system
+- Tournament scoring system with event management, game scores, live standings, and payouts
 
 ## User Preferences
 
@@ -51,6 +52,11 @@ Preferred communication style: Simple, everyday language.
 **Key Routes:**
 - `/api/auth/*` - Registration, login, token refresh
 - `/api/tournaments/*` - CRUD operations (write operations require organizer role)
+- `/api/tournaments/:id/events/*` - Tournament event management (create, update, delete scoring events)
+- `/api/events/:id/entries/*` - Event entry management (add/remove bowlers to events)
+- `/api/events/:id/scores/*` - Game score submission and batch updates
+- `/api/events/:id/standings` - Calculated standings with automatic recalculation
+- `/api/standings/:id/payout` - Payout assignment and payment status tracking
 - `/api/organizer/*` - Organizer-specific endpoints
 - `/api/admin/*` - Admin approval workflows
 - `/api/favorites/*`, `/api/notifications/*` - User features
@@ -80,6 +86,10 @@ Preferred communication style: Simple, everyday language.
 - `favorites`, `follows` - User engagement
 - `notifications` - In-app notifications
 - `audit_logs` - Action tracking
+- `tournament_events` - Scoring events within tournaments (e.g., Singles HDCP, Doubles Scratch)
+- `event_entries` - Bowler entries in specific events (links registrations to events)
+- `game_scores` - Individual game scores for each entry (gameNumber, scratchScore, handicap)
+- `event_standings` - Calculated standings with position, totals, and payout tracking
 
 **Schema Features:**
 - Soft delete support via `deletedAt` timestamps
