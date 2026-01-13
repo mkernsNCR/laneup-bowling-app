@@ -11,6 +11,10 @@ import TournamentRegistrationsScreen from "@/screens/TournamentRegistrationsScre
 import OrganizerApplicationScreen from "@/screens/OrganizerApplicationScreen";
 import AdminApprovalScreen from "@/screens/AdminApprovalScreen";
 import NotificationsScreen from "@/screens/NotificationsScreen";
+import EventManagementScreen from "@/screens/EventManagementScreen";
+import ScoreEntryScreen from "@/screens/ScoreEntryScreen";
+import LiveResultsScreen from "@/screens/LiveResultsScreen";
+import PayoutManagementScreen from "@/screens/PayoutManagementScreen";
 import { useScreenOptions } from "@/hooks/useScreenOptions";
 
 export type RootStackParamList = {
@@ -25,6 +29,10 @@ export type RootStackParamList = {
   OrganizerApplication: undefined;
   AdminApproval: undefined;
   Notifications: undefined;
+  EventManagement: { tournamentId: string; tournamentName: string };
+  ScoreEntry: { eventId: string; eventName: string; tournamentId: string };
+  LiveResults: { tournamentId: string; tournamentName: string };
+  PayoutManagement: { eventId: string; eventName: string };
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -111,6 +119,34 @@ export default function RootStackNavigator() {
         component={NotificationsScreen}
         options={{
           headerTitle: "Notifications",
+        }}
+      />
+      <Stack.Screen
+        name="EventManagement"
+        component={EventManagementScreen}
+        options={{
+          headerTitle: "Events & Scoring",
+        }}
+      />
+      <Stack.Screen
+        name="ScoreEntry"
+        component={ScoreEntryScreen}
+        options={{
+          headerTitle: "Enter Scores",
+        }}
+      />
+      <Stack.Screen
+        name="LiveResults"
+        component={LiveResultsScreen}
+        options={{
+          headerTitle: "Live Results",
+        }}
+      />
+      <Stack.Screen
+        name="PayoutManagement"
+        component={PayoutManagementScreen}
+        options={{
+          headerTitle: "Manage Payouts",
         }}
       />
     </Stack.Navigator>

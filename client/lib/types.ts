@@ -129,3 +129,56 @@ export interface TournamentFilters {
   limit?: number;
   offset?: number;
 }
+
+export interface TournamentEvent {
+  id: string;
+  tournamentId: string;
+  name: string;
+  format: "singles" | "doubles" | "team" | "baker";
+  scoringType: "scratch" | "handicap";
+  entryFee: string | null;
+  gamesCount: number;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EventEntry {
+  id: string;
+  eventId: string;
+  registrationId: string;
+  partnerId: string | null;
+  handicapUsed: number | null;
+  createdAt: string;
+  registration?: Registration;
+  partnerRegistration?: Registration;
+}
+
+export interface GameScore {
+  id: string;
+  entryId: string;
+  gameNumber: number;
+  scratchScore: number | null;
+  handicapPerGame: number | null;
+  totalWithHandicap: number | null;
+  enteredBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EventStanding {
+  id: string;
+  eventId: string;
+  entryId: string;
+  position: number;
+  scratchTotal: number;
+  handicapTotal: number;
+  grandTotal: number;
+  gamesPlayed: number;
+  prizeAmount: string | null;
+  isPaid: boolean;
+  updatedAt: string;
+  entry?: EventEntry;
+  registration?: Registration;
+}

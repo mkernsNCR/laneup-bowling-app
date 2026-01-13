@@ -99,6 +99,12 @@ export default function TournamentDetailScreen() {
     }
   };
 
+  const handleViewResults = () => {
+    if (!tournament) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    navigation.navigate("LiveResults", { tournamentId: tournament.id, tournamentName: tournament.name });
+  };
+
   const formatDate = (dateString: string) => {
     const date = new Date(dateString);
     return date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
@@ -249,11 +255,19 @@ export default function TournamentDetailScreen() {
       </ScrollView>
 
       <View style={[styles.ctaContainer, { paddingBottom: insets.bottom + Spacing.md, backgroundColor: theme.backgroundRoot }]}>
-        <Button
-          title={tournament.registrationType === "external" ? "View Registration" : "Register Now"}
-          onPress={handleRegister}
-          style={styles.ctaButton}
-        />
+        <View style={styles.ctaButtonRow}>
+          <Button
+            title="Results"
+            variant="secondary"
+            onPress={handleViewResults}
+            style={styles.ctaResultsBtn}
+          />
+          <Button
+            title={tournament.registrationType === "external" ? "View Registration" : "Register Now"}
+            onPress={handleRegister}
+            style={styles.ctaRegisterBtn}
+          />
+        </View>
       </View>
     </ThemedView>
   );
@@ -370,8 +384,15 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.md,
     ...Shadows.button,
   },
-  ctaButton: {
-    width: "100%",
+  ctaButtonRow: {
+    flexDirection: "row",
+    gap: Spacing.md,
+  },
+  ctaResultsBtn: {
+    width: 100,
+  },
+  ctaRegisterBtn: {
+    flex: 1,
   },
   handicapGrid: {
     flexDirection: "row",

@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest, authenticatedFetch } from "@/lib/query-client";
-import type { Tournament, TournamentFilters, Registration, Notification, OrganizerApplication } from "@/lib/types";
+import type { Tournament, TournamentFilters, Registration, Notification, OrganizerApplication, TournamentEvent, EventEntry, GameScore, EventStanding } from "@/lib/types";
 
 export function useTournaments(filters?: TournamentFilters) {
   return useQuery({
@@ -436,6 +436,185 @@ export function useComputeHandicap(tournamentId: string) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/tournaments", tournamentId, "registrations"] });
+    },
+  });
+}
+
+// ============ Tournament Events API ============
+
+export function useTournamentEvents(tournamentId: string) {
+  return useQuery({
+    queryKey: ["/api/tournaments", tournamentId, "events"],
+    queryFn: async () => {
+      const res = await authenticatedFetch(`/api/tournaments/${tournamentId}/events`);
+      const data = await res.json();
+      return data.events as TournamentEvent[];
+    },
+    enabled: !!tournamentId,
+  });
+}
+
+export function useCreateTournamentEvent(tournamentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (data: Partial<TournamentEvent>) => {
+      const res = await apiRequest("POST", `/api/tournaments/${tournamentId}/events`, data);
+      if (!res.ok) {
+        const error = await res.json();
+        throw new Error(error.error || "Failed to create event");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tournaments", tournamentId, "events"] });
+    },
+  });
+}
+
+export function useUpdateTournamentEvent(tournamentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, data }: { id: string; data: Partial<TournamentEvent> }) => {
+      const res = await apiRequest("PUT", `/api/events/${id}`, data);
+      if (!res.ok) {
+        const error = await res.json();
+        throw new Error(error.error || "Failed to update event");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tournaments", tournamentId, "events"] });
+    },
+  });
+}
+
+export function useDeleteTournamentEvent(tournamentId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const res = await apiRequest("DELETE", `/api/events/${id}`);
+      if (!res.ok) {
+        const error = await res.json();
+        throw new Error(error.error || "Failed to delete event");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tournaments", tournamentId, "events"] });
+    },
+  });
+}
+
+// ============ Event Entries API ============
+
+export function useEventEntries(eventId: string) {
+  return useQuery({
+    queryKey: ["/api/events", eventId, "entries"],
+    queryFn: async () => {
+      const res = await authenticatedFetch(`/api/events/${eventId}/entries`);
+      const data = await res.json();
+      return data.entries as EventEntry[];
+    },
+    enabled: !!eventId,
+  });
+}
+
+export function useCreateEventEntry(eventId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (data: { registrationId: string; partnerId?: string; handicapUsed?: number }) => {
+      const res = await apiRequest("POST", `/api/events/${eventId}/entries`, data);
+      if (!res.ok) {
+        const error = await res.json();
+        throw new Error(error.error || "Failed to add entry");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/events", eventId, "entries"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/events", eventId, "standings"] });
+    },
+  });
+}
+
+export function useDeleteEventEntry(eventId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (entryId: string) => {
+      const res = await apiRequest("DELETE", `/api/entries/${entryId}`);
+      if (!res.ok) {
+        const error = await res.json();
+        throw new Error(error.error || "Failed to remove entry");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/events", eventId, "entries"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/events", eventId, "standings"] });
+    },
+  });
+}
+
+// ============ Scores API ============
+
+export function useEventScores(eventId: string) {
+  return useQuery({
+    queryKey: ["/api/events", eventId, "scores"],
+    queryFn: async () => {
+      const res = await authenticatedFetch(`/api/events/${eventId}/scores`);
+      const data = await res.json();
+      return data.scores as GameScore[];
+    },
+    enabled: !!eventId,
+  });
+}
+
+export function useSubmitScores(eventId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ entryId, scores }: { entryId: string; scores: { gameNumber: number; scratchScore: number | null }[] }) => {
+      const res = await apiRequest("POST", `/api/entries/${entryId}/scores`, { scores });
+      if (!res.ok) {
+        const error = await res.json();
+        throw new Error(error.error || "Failed to submit scores");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/events", eventId, "scores"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/events", eventId, "standings"] });
+    },
+  });
+}
+
+// ============ Standings API ============
+
+export function useEventStandings(eventId: string) {
+  return useQuery({
+    queryKey: ["/api/events", eventId, "standings"],
+    queryFn: async () => {
+      const res = await authenticatedFetch(`/api/events/${eventId}/standings`);
+      const data = await res.json();
+      return data.standings as EventStanding[];
+    },
+    enabled: !!eventId,
+    refetchInterval: 30000,
+  });
+}
+
+export function useUpdateStandingPayout(eventId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ standingId, prizeAmount, isPaid }: { standingId: string; prizeAmount: string | null; isPaid: boolean }) => {
+      const res = await apiRequest("PUT", `/api/standings/${standingId}/payout`, { prizeAmount, isPaid });
+      if (!res.ok) {
+        const error = await res.json();
+        throw new Error(error.error || "Failed to update payout");
+      }
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/events", eventId, "standings"] });
     },
   });
 }

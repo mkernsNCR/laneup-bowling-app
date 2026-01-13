@@ -327,6 +327,109 @@ export const handicapSnapshotsRelations = relations(handicapSnapshots, ({ one })
   }),
 }));
 
+// Tournament Events - Different games/divisions within a tournament (e.g., Singles HDCP, Doubles, etc.)
+export const eventFormatEnum = pgEnum("event_format", ["singles", "doubles", "team", "baker"]);
+export const eventScoringTypeEnum = pgEnum("event_scoring_type", ["scratch", "handicap"]);
+
+export const tournamentEvents = pgTable("tournament_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tournamentId: varchar("tournament_id").notNull().references(() => tournaments.id),
+  name: text("name").notNull(),
+  format: eventFormatEnum("format").default("singles").notNull(),
+  scoringType: eventScoringTypeEnum("scoring_type").default("handicap").notNull(),
+  entryFee: decimal("entry_fee", { precision: 10, scale: 2 }),
+  gamesCount: integer("games_count").default(4).notNull(),
+  sortOrder: integer("sort_order").default(0).notNull(),
+  isActive: boolean("is_active").default(true).notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const tournamentEventsRelations = relations(tournamentEvents, ({ one, many }) => ({
+  tournament: one(tournaments, {
+    fields: [tournamentEvents.tournamentId],
+    references: [tournaments.id],
+  }),
+  entries: many(eventEntries),
+  standings: many(eventStandings),
+}));
+
+// Event Entries - Links a registration to a specific event
+export const eventEntries = pgTable("event_entries", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  eventId: varchar("event_id").notNull().references(() => tournamentEvents.id),
+  registrationId: varchar("registration_id").notNull().references(() => registrations.id),
+  partnerId: varchar("partner_id").references(() => registrations.id),
+  handicapUsed: integer("handicap_used"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+export const eventEntriesRelations = relations(eventEntries, ({ one, many }) => ({
+  event: one(tournamentEvents, {
+    fields: [eventEntries.eventId],
+    references: [tournamentEvents.id],
+  }),
+  registration: one(registrations, {
+    fields: [eventEntries.registrationId],
+    references: [registrations.id],
+  }),
+  partner: one(registrations, {
+    fields: [eventEntries.partnerId],
+    references: [registrations.id],
+  }),
+  scores: many(gameScores),
+}));
+
+// Game Scores - Individual game scores for each entry
+export const gameScores = pgTable("game_scores", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  entryId: varchar("entry_id").notNull().references(() => eventEntries.id),
+  gameNumber: integer("game_number").notNull(),
+  scratchScore: integer("scratch_score"),
+  handicapPerGame: integer("handicap_per_game"),
+  totalWithHandicap: integer("total_with_handicap"),
+  enteredBy: varchar("entered_by").references(() => users.id),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const gameScoresRelations = relations(gameScores, ({ one }) => ({
+  entry: one(eventEntries, {
+    fields: [gameScores.entryId],
+    references: [eventEntries.id],
+  }),
+  enteredByUser: one(users, {
+    fields: [gameScores.enteredBy],
+    references: [users.id],
+  }),
+}));
+
+// Event Standings - Computed standings for each event
+export const eventStandings = pgTable("event_standings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  eventId: varchar("event_id").notNull().references(() => tournamentEvents.id),
+  entryId: varchar("entry_id").notNull().references(() => eventEntries.id),
+  position: integer("position").notNull(),
+  scratchTotal: integer("scratch_total").default(0).notNull(),
+  handicapTotal: integer("handicap_total").default(0).notNull(),
+  grandTotal: integer("grand_total").default(0).notNull(),
+  gamesPlayed: integer("games_played").default(0).notNull(),
+  prizeAmount: decimal("prize_amount", { precision: 10, scale: 2 }),
+  isPaid: boolean("is_paid").default(false).notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const eventStandingsRelations = relations(eventStandings, ({ one }) => ({
+  event: one(tournamentEvents, {
+    fields: [eventStandings.eventId],
+    references: [tournamentEvents.id],
+  }),
+  entry: one(eventEntries, {
+    fields: [eventStandings.entryId],
+    references: [eventEntries.id],
+  }),
+}));
+
 export const insertUserSchema = createInsertSchema(users).pick({
   email: true,
   username: true,
@@ -410,3 +513,27 @@ export type HandicapSnapshot = typeof handicapSnapshots.$inferSelect;
 export type RoundingMode = "floor" | "round" | "ceil";
 export type EnteringAverageRule = "usbc_verified" | "highest_league" | "composite" | "current_season" | "prior_season";
 export type AverageSource = "usbc" | "league" | "composite" | "house" | "manual";
+
+export const insertTournamentEventSchema = createInsertSchema(tournamentEvents).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export const insertEventEntrySchema = createInsertSchema(eventEntries).omit({
+  id: true,
+  createdAt: true,
+});
+
+export const insertGameScoreSchema = createInsertSchema(gameScores).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type TournamentEvent = typeof tournamentEvents.$inferSelect;
+export type EventEntry = typeof eventEntries.$inferSelect;
+export type GameScore = typeof gameScores.$inferSelect;
+export type EventStanding = typeof eventStandings.$inferSelect;
+export type EventFormat = "singles" | "doubles" | "team" | "baker";
+export type EventScoringType = "scratch" | "handicap";

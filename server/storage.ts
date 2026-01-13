@@ -2,10 +2,12 @@ import {
   users, organizerProfiles, organizerApplications, venues, tournaments,
   registrations, favorites, follows, notifications, auditLogs,
   handicapPolicies, bowlerAverageRecords, handicapSnapshots,
+  tournamentEvents, eventEntries, gameScores, eventStandings,
   type User, type InsertUser, type OrganizerProfile, type OrganizerApplication,
   type Venue, type Tournament, type Registration, type Favorite, type Follow,
   type Notification, type AuditLog, type HandicapPolicy, type BowlerAverageRecord,
-  type HandicapSnapshot
+  type HandicapSnapshot, type TournamentEvent, type EventEntry, type GameScore,
+  type EventStanding
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, and, desc, gte, lte, ilike, or, sql, isNull } from "drizzle-orm";
@@ -360,6 +362,141 @@ export class DatabaseStorage implements IStorage {
 
   async deleteHandicapSnapshotsByRegistration(registrationId: string): Promise<void> {
     await db.delete(handicapSnapshots).where(eq(handicapSnapshots.registrationId, registrationId));
+  }
+
+  // Tournament Events
+  async getTournamentEvents(tournamentId: string): Promise<TournamentEvent[]> {
+    return db.select().from(tournamentEvents)
+      .where(eq(tournamentEvents.tournamentId, tournamentId))
+      .orderBy(tournamentEvents.sortOrder);
+  }
+
+  async getTournamentEvent(id: string): Promise<TournamentEvent | undefined> {
+    const [event] = await db.select().from(tournamentEvents).where(eq(tournamentEvents.id, id));
+    return event || undefined;
+  }
+
+  async createTournamentEvent(data: Partial<TournamentEvent>): Promise<TournamentEvent> {
+    const [event] = await db.insert(tournamentEvents).values(data as any).returning();
+    return event;
+  }
+
+  async updateTournamentEvent(id: string, data: Partial<TournamentEvent>): Promise<TournamentEvent | undefined> {
+    const [event] = await db.update(tournamentEvents)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(tournamentEvents.id, id))
+      .returning();
+    return event || undefined;
+  }
+
+  async deleteTournamentEvent(id: string): Promise<void> {
+    await db.delete(tournamentEvents).where(eq(tournamentEvents.id, id));
+  }
+
+  // Event Entries
+  async getEventEntries(eventId: string): Promise<(EventEntry & { registration: Registration; partnerRegistration?: Registration })[]> {
+    const entries = await db.select().from(eventEntries).where(eq(eventEntries.eventId, eventId));
+    
+    const enrichedEntries = await Promise.all(entries.map(async (entry) => {
+      const [reg] = await db.select().from(registrations).where(eq(registrations.id, entry.registrationId));
+      let partnerReg: Registration | undefined;
+      if (entry.partnerId) {
+        const [partner] = await db.select().from(registrations).where(eq(registrations.id, entry.partnerId));
+        partnerReg = partner;
+      }
+      return { ...entry, registration: reg, partnerRegistration: partnerReg };
+    }));
+    
+    return enrichedEntries;
+  }
+
+  async getEventEntry(id: string): Promise<EventEntry | undefined> {
+    const [entry] = await db.select().from(eventEntries).where(eq(eventEntries.id, id));
+    return entry || undefined;
+  }
+
+  async createEventEntry(data: Partial<EventEntry>): Promise<EventEntry> {
+    const [entry] = await db.insert(eventEntries).values(data as any).returning();
+    return entry;
+  }
+
+  async deleteEventEntry(id: string): Promise<void> {
+    await db.delete(gameScores).where(eq(gameScores.entryId, id));
+    await db.delete(eventStandings).where(eq(eventStandings.entryId, id));
+    await db.delete(eventEntries).where(eq(eventEntries.id, id));
+  }
+
+  // Game Scores
+  async getGameScores(entryId: string): Promise<GameScore[]> {
+    return db.select().from(gameScores)
+      .where(eq(gameScores.entryId, entryId))
+      .orderBy(gameScores.gameNumber);
+  }
+
+  async getGameScoresByEvent(eventId: string): Promise<GameScore[]> {
+    const entries = await db.select({ id: eventEntries.id }).from(eventEntries).where(eq(eventEntries.eventId, eventId));
+    if (entries.length === 0) return [];
+    const entryIds = entries.map(e => e.id);
+    return db.select().from(gameScores).where(sql`${gameScores.entryId} = ANY(${entryIds})`).orderBy(gameScores.gameNumber);
+  }
+
+  async upsertGameScore(data: { entryId: string; gameNumber: number; scratchScore: number | null; handicapPerGame?: number; totalWithHandicap?: number; enteredBy?: string }): Promise<GameScore> {
+    const existing = await db.select().from(gameScores)
+      .where(and(eq(gameScores.entryId, data.entryId), eq(gameScores.gameNumber, data.gameNumber)));
+    
+    if (existing.length > 0) {
+      const [updated] = await db.update(gameScores)
+        .set({ scratchScore: data.scratchScore, handicapPerGame: data.handicapPerGame, totalWithHandicap: data.totalWithHandicap, updatedAt: new Date(), enteredBy: data.enteredBy })
+        .where(eq(gameScores.id, existing[0].id))
+        .returning();
+      return updated;
+    } else {
+      const [created] = await db.insert(gameScores)
+        .values({ entryId: data.entryId, gameNumber: data.gameNumber, scratchScore: data.scratchScore, handicapPerGame: data.handicapPerGame, totalWithHandicap: data.totalWithHandicap, enteredBy: data.enteredBy })
+        .returning();
+      return created;
+    }
+  }
+
+  // Event Standings
+  async getEventStandings(eventId: string): Promise<(EventStanding & { entry: EventEntry; registration: Registration })[]> {
+    const standings = await db.select().from(eventStandings)
+      .where(eq(eventStandings.eventId, eventId))
+      .orderBy(eventStandings.position);
+    
+    const enriched = await Promise.all(standings.map(async (s) => {
+      const [entry] = await db.select().from(eventEntries).where(eq(eventEntries.id, s.entryId));
+      const [reg] = await db.select().from(registrations).where(eq(registrations.id, entry.registrationId));
+      return { ...s, entry, registration: reg };
+    }));
+    
+    return enriched;
+  }
+
+  async upsertEventStanding(data: { eventId: string; entryId: string; position: number; scratchTotal: number; handicapTotal: number; grandTotal: number; gamesPlayed: number; prizeAmount?: string | null; isPaid?: boolean }): Promise<EventStanding> {
+    const existing = await db.select().from(eventStandings)
+      .where(and(eq(eventStandings.eventId, data.eventId), eq(eventStandings.entryId, data.entryId)));
+    
+    if (existing.length > 0) {
+      const [updated] = await db.update(eventStandings)
+        .set({ position: data.position, scratchTotal: data.scratchTotal, handicapTotal: data.handicapTotal, grandTotal: data.grandTotal, gamesPlayed: data.gamesPlayed, prizeAmount: data.prizeAmount, isPaid: data.isPaid, updatedAt: new Date() })
+        .where(eq(eventStandings.id, existing[0].id))
+        .returning();
+      return updated;
+    } else {
+      const [created] = await db.insert(eventStandings)
+        .values(data as any)
+        .returning();
+      return created;
+    }
+  }
+
+  async updateStandingPayout(standingId: string, prizeAmount: string | null, isPaid: boolean): Promise<EventStanding | undefined> {
+    const [updated] = await db.update(eventStandings)
+      .set({ prizeAmount, isPaid, updatedAt: new Date() })
+      .where(eq(eventStandings.id, standingId))
+      .returning();
+    return updated || undefined;
   }
 }
 

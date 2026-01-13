@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http";
 import bcrypt from "bcryptjs";
 import { storage } from "./storage";
 import { authMiddleware, requireAuth, requireOrganizer, requireAdmin, generateToken, type AuthRequest } from "./auth";
-import { insertUserSchema, loginSchema, insertOrganizerApplicationSchema, insertTournamentSchema, insertRegistrationSchema, insertVenueSchema, updateHandicapPolicySchema } from "@shared/schema";
+import { insertUserSchema, loginSchema, insertOrganizerApplicationSchema, insertTournamentSchema, insertRegistrationSchema, insertVenueSchema, updateHandicapPolicySchema, insertTournamentEventSchema } from "@shared/schema";
 import { z } from "zod";
 import { selectEnteringAverage, computeHandicap, simulateHandicap, formatPolicySummary } from "./handicapEngine";
 
@@ -1118,6 +1118,303 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // ============ Tournament Events API ============
+
+  // Get all events for a tournament
+  app.get("/api/tournaments/:id/events", async (req, res) => {
+    try {
+      const events = await storage.getTournamentEvents(req.params.id);
+      res.json({ events });
+    } catch (error) {
+      console.error("Get events error:", error);
+      res.status(500).json({ error: "Failed to fetch events" });
+    }
+  });
+
+  // Create a new event for a tournament
+  app.post("/api/tournaments/:id/events", requireOrganizer, async (req: AuthRequest, res) => {
+    try {
+      const tournament = await storage.getTournament(req.params.id);
+      if (!tournament) {
+        return res.status(404).json({ error: "Tournament not found" });
+      }
+
+      const organizerProfile = await storage.getOrganizerProfile(req.user!.id);
+      if (!organizerProfile || (tournament.organizerId !== organizerProfile.id && req.user!.role !== "admin")) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+
+      const data = insertTournamentEventSchema.parse({ ...req.body, tournamentId: req.params.id });
+      const event = await storage.createTournamentEvent(data);
+      res.json({ event });
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ error: "Invalid input", details: error.errors });
+      }
+      console.error("Create event error:", error);
+      res.status(500).json({ error: "Failed to create event" });
+    }
+  });
+
+  // Update an event
+  app.put("/api/events/:id", requireOrganizer, async (req: AuthRequest, res) => {
+    try {
+      const event = await storage.getTournamentEvent(req.params.id);
+      if (!event) {
+        return res.status(404).json({ error: "Event not found" });
+      }
+
+      const tournament = await storage.getTournament(event.tournamentId);
+      const organizerProfile = await storage.getOrganizerProfile(req.user!.id);
+      if (!organizerProfile || (tournament?.organizerId !== organizerProfile.id && req.user!.role !== "admin")) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+
+      const updated = await storage.updateTournamentEvent(req.params.id, req.body);
+      res.json({ event: updated });
+    } catch (error) {
+      console.error("Update event error:", error);
+      res.status(500).json({ error: "Failed to update event" });
+    }
+  });
+
+  // Delete an event
+  app.delete("/api/events/:id", requireOrganizer, async (req: AuthRequest, res) => {
+    try {
+      const event = await storage.getTournamentEvent(req.params.id);
+      if (!event) {
+        return res.status(404).json({ error: "Event not found" });
+      }
+
+      const tournament = await storage.getTournament(event.tournamentId);
+      const organizerProfile = await storage.getOrganizerProfile(req.user!.id);
+      if (!organizerProfile || (tournament?.organizerId !== organizerProfile.id && req.user!.role !== "admin")) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+
+      await storage.deleteTournamentEvent(req.params.id);
+      res.json({ message: "Event deleted" });
+    } catch (error) {
+      console.error("Delete event error:", error);
+      res.status(500).json({ error: "Failed to delete event" });
+    }
+  });
+
+  // ============ Event Entries API ============
+
+  // Get all entries for an event
+  app.get("/api/events/:id/entries", async (req, res) => {
+    try {
+      const entries = await storage.getEventEntries(req.params.id);
+      res.json({ entries });
+    } catch (error) {
+      console.error("Get entries error:", error);
+      res.status(500).json({ error: "Failed to fetch entries" });
+    }
+  });
+
+  // Add a bowler to an event
+  app.post("/api/events/:id/entries", requireOrganizer, async (req: AuthRequest, res) => {
+    try {
+      const event = await storage.getTournamentEvent(req.params.id);
+      if (!event) {
+        return res.status(404).json({ error: "Event not found" });
+      }
+
+      const tournament = await storage.getTournament(event.tournamentId);
+      const organizerProfile = await storage.getOrganizerProfile(req.user!.id);
+      if (!organizerProfile || (tournament?.organizerId !== organizerProfile.id && req.user!.role !== "admin")) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+
+      const { registrationId, partnerId, handicapUsed } = req.body;
+      const entry = await storage.createEventEntry({
+        eventId: req.params.id,
+        registrationId,
+        partnerId: partnerId || null,
+        handicapUsed: handicapUsed || null,
+      });
+      res.json({ entry });
+    } catch (error) {
+      console.error("Create entry error:", error);
+      res.status(500).json({ error: "Failed to add entry" });
+    }
+  });
+
+  // Remove a bowler from an event
+  app.delete("/api/entries/:id", requireOrganizer, async (req: AuthRequest, res) => {
+    try {
+      const entry = await storage.getEventEntry(req.params.id);
+      if (!entry) {
+        return res.status(404).json({ error: "Entry not found" });
+      }
+
+      const event = await storage.getTournamentEvent(entry.eventId);
+      const tournament = event ? await storage.getTournament(event.tournamentId) : null;
+      const organizerProfile = await storage.getOrganizerProfile(req.user!.id);
+      if (!organizerProfile || (tournament?.organizerId !== organizerProfile.id && req.user!.role !== "admin")) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+
+      await storage.deleteEventEntry(req.params.id);
+      res.json({ message: "Entry removed" });
+    } catch (error) {
+      console.error("Delete entry error:", error);
+      res.status(500).json({ error: "Failed to remove entry" });
+    }
+  });
+
+  // ============ Game Scores API ============
+
+  // Get all scores for an event
+  app.get("/api/events/:id/scores", async (req, res) => {
+    try {
+      const scores = await storage.getGameScoresByEvent(req.params.id);
+      res.json({ scores });
+    } catch (error) {
+      console.error("Get scores error:", error);
+      res.status(500).json({ error: "Failed to fetch scores" });
+    }
+  });
+
+  // Submit/update scores for an entry
+  app.post("/api/entries/:id/scores", requireOrganizer, async (req: AuthRequest, res) => {
+    try {
+      const entry = await storage.getEventEntry(req.params.id);
+      if (!entry) {
+        return res.status(404).json({ error: "Entry not found" });
+      }
+
+      const event = await storage.getTournamentEvent(entry.eventId);
+      const tournament = event ? await storage.getTournament(event.tournamentId) : null;
+      const organizerProfile = await storage.getOrganizerProfile(req.user!.id);
+      if (!organizerProfile || (tournament?.organizerId !== organizerProfile.id && req.user!.role !== "admin")) {
+        return res.status(403).json({ error: "Not authorized" });
+      }
+
+      const { scores } = req.body; // Array of { gameNumber, scratchScore }
+      if (!Array.isArray(scores)) {
+        return res.status(400).json({ error: "Scores must be an array" });
+      }
+
+      // Get handicap for this entry
+      const handicapPerGame = entry.handicapUsed || 0;
+
+      const savedScores = [];
+      for (const s of scores) {
+        const totalWithHandicap = s.scratchScore !== null ? s.scratchScore + handicapPerGame : null;
+        const saved = await storage.upsertGameScore({
+          entryId: req.params.id,
+          gameNumber: s.gameNumber,
+          scratchScore: s.scratchScore,
+          handicapPerGame,
+          totalWithHandicap,
+          enteredBy: req.user!.id,
+        });
+        savedScores.push(saved);
+      }
+
+      // Recalculate standings for this event
+      await recalculateEventStandings(entry.eventId);
+
+      res.json({ scores: savedScores });
+    } catch (error) {
+      console.error("Submit scores error:", error);
+      res.status(500).json({ error: "Failed to submit scores" });
+    }
+  });
+
+  // ============ Standings API ============
+
+  // Get standings for an event
+  app.get("/api/events/:id/standings", async (req, res) => {
+    try {
+      const standings = await storage.getEventStandings(req.params.id);
+      res.json({ standings });
+    } catch (error) {
+      console.error("Get standings error:", error);
+      res.status(500).json({ error: "Failed to fetch standings" });
+    }
+  });
+
+  // Update payout for a standing
+  app.put("/api/standings/:id/payout", requireOrganizer, async (req: AuthRequest, res) => {
+    try {
+      const { prizeAmount, isPaid } = req.body;
+      const updated = await storage.updateStandingPayout(req.params.id, prizeAmount, isPaid ?? false);
+      if (!updated) {
+        return res.status(404).json({ error: "Standing not found" });
+      }
+      res.json({ standing: updated });
+    } catch (error) {
+      console.error("Update payout error:", error);
+      res.status(500).json({ error: "Failed to update payout" });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
+}
+
+// Helper function to recalculate standings for an event
+async function recalculateEventStandings(eventId: string) {
+  const event = await storage.getTournamentEvent(eventId);
+  if (!event) return;
+
+  const entries = await storage.getEventEntries(eventId);
+  const scores = await storage.getGameScoresByEvent(eventId);
+
+  // Calculate totals for each entry
+  const entryTotals: Map<string, { scratchTotal: number; handicapTotal: number; gamesPlayed: number }> = new Map();
+
+  for (const entry of entries) {
+    const entryScores = scores.filter(s => s.entryId === entry.id);
+    let scratchTotal = 0;
+    let handicapTotal = 0;
+    let gamesPlayed = 0;
+
+    for (const score of entryScores) {
+      if (score.scratchScore !== null) {
+        scratchTotal += score.scratchScore;
+        handicapTotal += score.handicapPerGame || 0;
+        gamesPlayed++;
+      }
+    }
+
+    entryTotals.set(entry.id, { scratchTotal, handicapTotal, gamesPlayed });
+  }
+
+  // Sort entries by grand total (scratch + handicap for handicap events, scratch for scratch)
+  const sortedEntries = entries.slice().sort((a, b) => {
+    const aData = entryTotals.get(a.id) || { scratchTotal: 0, handicapTotal: 0, gamesPlayed: 0 };
+    const bData = entryTotals.get(b.id) || { scratchTotal: 0, handicapTotal: 0, gamesPlayed: 0 };
+    
+    const aTotal = event.scoringType === "handicap" 
+      ? aData.scratchTotal + aData.handicapTotal 
+      : aData.scratchTotal;
+    const bTotal = event.scoringType === "handicap" 
+      ? bData.scratchTotal + bData.handicapTotal 
+      : bData.scratchTotal;
+    
+    return bTotal - aTotal; // Descending order
+  });
+
+  // Update standings
+  for (let i = 0; i < sortedEntries.length; i++) {
+    const entry = sortedEntries[i];
+    const data = entryTotals.get(entry.id) || { scratchTotal: 0, handicapTotal: 0, gamesPlayed: 0 };
+    const grandTotal = event.scoringType === "handicap" 
+      ? data.scratchTotal + data.handicapTotal 
+      : data.scratchTotal;
+
+    await storage.upsertEventStanding({
+      eventId,
+      entryId: entry.id,
+      position: i + 1,
+      scratchTotal: data.scratchTotal,
+      handicapTotal: data.handicapTotal,
+      grandTotal,
+      gamesPlayed: data.gamesPlayed,
+    });
+  }
 }

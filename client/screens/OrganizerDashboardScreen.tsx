@@ -43,6 +43,11 @@ function TournamentRow({ tournament }: { tournament: Tournament }) {
     navigation.navigate("TournamentRegistrations", { tournamentId: tournament.id, tournamentName: tournament.name });
   };
 
+  const handleManageScoring = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    navigation.navigate("EventManagement", { tournamentId: tournament.id, tournamentName: tournament.name });
+  };
+
   const formatDate = (dateString: string) => {
     const date = new Date(dateString);
     return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
@@ -86,9 +91,14 @@ function TournamentRow({ tournament }: { tournament: Tournament }) {
                   {tournament.registrationCount || 0} registered
                 </ThemedText>
               </View>
-              <Pressable onPress={handleViewRegistrations} hitSlop={8}>
-                <ThemedText style={[styles.viewLink, { color: theme.primary }]}>View</ThemedText>
-              </Pressable>
+              <View style={styles.actionLinks}>
+                <Pressable onPress={handleViewRegistrations} hitSlop={8}>
+                  <ThemedText style={[styles.viewLink, { color: theme.primary }]}>Entries</ThemedText>
+                </Pressable>
+                <Pressable onPress={handleManageScoring} hitSlop={8}>
+                  <ThemedText style={[styles.viewLink, { color: theme.primary }]}>Scores</ThemedText>
+                </Pressable>
+              </View>
             </View>
           </View>
         </View>
@@ -238,6 +248,10 @@ const styles = StyleSheet.create({
   viewLink: {
     ...Typography.caption,
     fontWeight: "600",
+  },
+  actionLinks: {
+    flexDirection: "row",
+    gap: Spacing.md,
   },
   emptyContainer: {
     flex: 1,
