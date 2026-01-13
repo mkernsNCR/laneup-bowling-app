@@ -10,7 +10,7 @@ import {
   type EventStanding
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, desc, gte, lte, ilike, or, sql, isNull } from "drizzle-orm";
+import { eq, and, desc, gte, lte, ilike, or, sql, isNull, inArray } from "drizzle-orm";
 import bcrypt from "bcryptjs";
 
 export interface IStorage {
@@ -437,7 +437,7 @@ export class DatabaseStorage implements IStorage {
     const entries = await db.select({ id: eventEntries.id }).from(eventEntries).where(eq(eventEntries.eventId, eventId));
     if (entries.length === 0) return [];
     const entryIds = entries.map(e => e.id);
-    return db.select().from(gameScores).where(sql`${gameScores.entryId} = ANY(${entryIds})`).orderBy(gameScores.gameNumber);
+    return db.select().from(gameScores).where(inArray(gameScores.entryId, entryIds)).orderBy(gameScores.gameNumber);
   }
 
   async upsertGameScore(data: { entryId: string; gameNumber: number; scratchScore: number | null; handicapPerGame?: number; totalWithHandicap?: number; enteredBy?: string }): Promise<GameScore> {
